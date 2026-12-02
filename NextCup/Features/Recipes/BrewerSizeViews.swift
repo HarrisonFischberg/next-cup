@@ -82,11 +82,14 @@ struct BrewerSizesView: View {
       Section {
         ForEach(methods.filter { !BrewerCapacity.sizes(for: $0.builtInKey).isEmpty }) { method in
           BrewerSizePicker(method: method)
+          BrewerAddOnRow(method: method)
         }
       } footer: {
         Text(
           "Every brew is kept within what your brewer holds. A brewer you have not set uses "
-            + "its most common size. You can also change it on the Start brew page.")
+            + "its most common size. You can also change it on the Start brew page. Fitted "
+            + "something that changes what it holds or how fast it drains? Add it under the "
+            + "brewer and measure it with a test pour.")
       }
       .listRowBackground(DS.paper)
     }
@@ -118,6 +121,31 @@ private struct BrewerSizePicker: View {
     }
     .frame(minHeight: DS.Size.control)
     .accessibilityIdentifier("settings.brewerSize.\(key)")
+  }
+}
+
+/// Opens the brewer's insert or add-on, and says which one is fitted.
+private struct BrewerAddOnRow: View {
+  let method: BrewMethod
+  /// Read so the row redraws when the add-on is changed on its page.
+  @AppStorage private var stored: Data?
+
+  init(method: BrewMethod) {
+    self.method = method
+    _stored = AppStorage(BrewerAddOn.storageKey(method.builtInKey ?? ""))
+  }
+
+  var body: some View {
+    let key = method.builtInKey ?? ""
+    _ = stored
+    return NavigationLink {
+      BrewerAddOnView(methodKey: key, methodName: method.name)
+    } label: {
+      LabeledContent("Insert or add-on", value: BrewerAddOnView.summary(for: key))
+        .font(.subheadline)
+        .frame(minHeight: DS.Size.control)
+    }
+    .accessibilityIdentifier("settings.brewerAddOn.\(key)")
   }
 }
 

@@ -154,6 +154,8 @@ struct BrewerFit: Equatable {
   var assumed = false
   /// Water that does not fit may go straight to the cup instead of the brew being made smaller.
   var bypass = false
+  /// What the user fitted to it, already counted in `size`; nil for the stock brewer.
+  var addOn: BrewerAddOn?
   /// The least of the recipe's water that must still brew the coffee for a top-up to be used;
   /// under that the brew would be too strong to extract well, so it is made smaller instead.
   static let leastBrewedShare = 0.6
@@ -171,8 +173,11 @@ struct BrewerFit: Equatable {
       let fallback = BrewerCapacity.defaultSize(for: methodKey)
     else { return nil }
     let chosen = BrewerCapacity.chosen(for: methodKey, defaults: defaults)
+    let addOn = BrewerAddOn.saved(for: methodKey, defaults: defaults).flatMap { $0.isOn ? $0 : nil }
+    let size = chosen ?? fallback
     return BrewerFit(
-      kind: method.kind, size: chosen ?? fallback, assumed: chosen == nil, bypass: method.bypass)
+      kind: method.kind, size: addOn?.applied(to: size) ?? size,
+      assumed: chosen == nil && addOn?.heldG == nil, bypass: method.bypass, addOn: addOn)
   }
 
   struct Overfill: Equatable {
@@ -245,7 +250,19 @@ struct BrewerFit: Equatable {
         + "add up to more than \(held) g; use less water and dose to keep the ratio"
     }
     return "Brewer size: \(size.name)" + (assumed ? " (assumed, the most common size)" : "")
-      + "; \(limits). The brewer must never hold more than its capacity."
+      + "; \(limits). The brewer must never hold more than its capacity." + addOnPrompt
+  }
+
+  /// For the AI prompt: what the user fitted and what it does to the brew.
+  private var addOnPrompt: String {
+    guard let addOn else { return "" }
+    var line = " They fitted it with \(addOn.shownName)"
+    if addOn.heldG != nil { line += "; the capacity above was measured with it in" }
+    guard kind != .immersion, let drain = addOn.drainLine else { return line + "." }
+    return line + ". It slows the flow: \(drain) through it before any coffee is added, so "
+      + "every drain takes longer than in the stock brewer. Allow for that: prefer a slightly "
+      + "coarser grind or fewer, larger pours over a longer steep, and give the final drain "
+      + "the extra time."
   }
 
   /// What went wrong, for asking the AI again; nil when the recipe fits.

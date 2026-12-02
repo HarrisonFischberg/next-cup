@@ -67,6 +67,9 @@ private struct RecipeDetailContent: View {
   @State private var tuningRequested = false
   /// The user's size of this brewer; empty until picked, and then the common size is assumed.
   @AppStorage private var brewerSizeID: String
+  /// What is fitted to this brewer; read so a change redraws the page.
+  @AppStorage private var brewerAddOn: Data?
+  @State private var editingAddOn = false
   /// The dose a brew too big for the brewer was brought down to, and the sentence saying so.
   @State private var capped: (doseG: Double, note: String)?
 
@@ -74,6 +77,7 @@ private struct RecipeDetailContent: View {
     self.recipe = recipe
     _brewerSizeID = AppStorage(
       wrappedValue: "", BrewerCapacity.storageKey(recipe.method?.builtInKey ?? ""))
+    _brewerAddOn = AppStorage(BrewerAddOn.storageKey(recipe.method?.builtInKey ?? ""))
   }
 
   private var units: UnitPreferences {
@@ -118,12 +122,14 @@ private struct RecipeDetailContent: View {
 
   private var brewerFit: BrewerFit? {
     _ = brewerSizeID  // read so a new size redraws the page
+    _ = brewerAddOn
     return BrewerFit.current(recipe.method?.builtInKey)
   }
 
   /// `brewDraft` changed to fit the user's brewer, as the timer will run it; nil when it fits.
   private var fitted: (draft: RecipeDraft, note: String)? {
     _ = brewerSizeID  // read so a new size redraws the page
+    _ = brewerAddOn
     let plan = BrewEngine.plan(brewDraft, methodKey: recipe.method?.builtInKey)
     return plan.note.map { (plan.draft, $0) }
   }
@@ -292,6 +298,11 @@ private struct RecipeDetailContent: View {
           ) {
             ForEach(BrewerCapacity.sizes(for: key)) { Text($0.name).tag($0.id) }
           }
+          Button {
+            editingAddOn = true
+          } label: {
+            Label("Insert or add-on: \(BrewerAddOnView.summary(for: key))", systemImage: "drop")
+          }
         } label: {
           HStack(spacing: DS.Space.sm) {
             VStack(alignment: .leading, spacing: 2) {
@@ -313,6 +324,12 @@ private struct RecipeDetailContent: View {
         .accessibilityIdentifier("recipe.brewerSize")
       }
       .tile()
+      .sheet(isPresented: $editingAddOn) {
+        NavigationStack {
+          BrewerAddOnView(
+            methodKey: key, methodName: recipe.method?.name ?? "brewer", inSheet: true)
+        }
+      }
     }
   }
 

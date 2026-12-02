@@ -137,4 +137,65 @@ final class BrewerSizeUITests: XCTestCase {
     shoot("no-jump-dose")
     XCTAssertEqual(Set(tops.map { Int($0.rounded()) }).count, 1, "the + moved: \(tops)")
   }
+
+  /// An insert added from Start brew, measured with a test pour, changes the brewer's name and
+  /// what it holds on the page it was added from.
+  func testAddOnIsAddedAndMeasuredFromStartBrew() throws {
+    launch(["-brewer.size.switchable-dripper", "switch-03"])
+    app.tabBars.buttons["Brew"].tap()
+    let method = element("brew.method.Switchable immersion dripper")
+    XCTAssertTrue(method.waitForExistence(timeout: 10))
+    method.tap()
+    XCTAssertTrue(element("style.1").waitForExistence(timeout: 5))
+    element("style.1").tap()
+    let size = element("recipe.brewerSize")
+    XCTAssertTrue(size.waitForExistence(timeout: 5))
+    size.tap()
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Insert or add-on'")).firstMatch
+      .tap()
+    let name = element("brewerAddOn.name")
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    // Left over from an earlier run on this simulator.
+    if element("brewerAddOn.remove").exists { element("brewerAddOn.remove").tap() }
+    name.tap()
+    name.typeText("Copper filter")
+    shoot("addon-form")
+
+    element("brewerAddOn.testPour").tap()
+    let grams = element("testPour.grams")
+    XCTAssertTrue(grams.waitForExistence(timeout: 5))
+    XCTAssertFalse(element("testPour.startStop").isEnabled, "no timing before the grams")
+    grams.tap()
+    grams.typeText("330")
+    element("testPour.startStop").tap()
+    sleep(3)
+    shoot("addon-test-pour")
+    element("testPour.startStop").tap()
+    let use = element("testPour.use")
+    XCTAssertTrue(use.waitForExistence(timeout: 5))
+    use.tap()
+    XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(element("brewerAddOn.held").value as? String, "330")
+    shoot("addon-measured")
+    element("brewerAddOn.done").tap()
+
+    XCTAssertTrue(size.waitForExistence(timeout: 5))
+    XCTAssertEqual(size.value as? String, "Hario Switch 03 with Copper filter")
+    XCTAssertTrue(
+      size.label.contains("330 g closed")
+        || app.staticTexts.matching(
+          NSPredicate(format: "label CONTAINS '330 g closed'")
+        ).firstMatch.exists)
+    shoot("addon-start-brew")
+
+    // Put the simulator back: its settings outlive the test.
+    size.tap()
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Insert or add-on'")).firstMatch
+      .tap()
+    XCTAssertTrue(element("brewerAddOn.remove").waitForExistence(timeout: 5))
+    element("brewerAddOn.remove").tap()
+    XCTAssertTrue(element("brewerAddOn.undo").exists, "removing can be undone")
+    element("brewerAddOn.done").tap()
+    XCTAssertEqual(size.value as? String, "Hario Switch 03")
+  }
 }

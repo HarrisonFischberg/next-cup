@@ -443,4 +443,113 @@ struct BrewerCapacityTests {
     #expect(fixed.summary == "Hybrid.")
     #expect(switch03.overfills(fixed.draft).isEmpty)
   }
+
+  // MARK: Inserts and add-ons
+
+  /// Harold's copper filter in a Switch 03: holds 330 g closed, 330 g drains in 60 s.
+  private func copperFilter() -> BrewerAddOn {
+    BrewerAddOn(name: "copper filter", heldG: 330, drainS: 60, drainedG: 330)
+  }
+
+  @Test func addOnChangesWhatTheBrewerHolds() {
+    let defaults = scratchDefaults()
+    BrewerAddOn.save(copperFilter(), for: "switchable-dripper", defaults: defaults)
+    let fit = BrewerFit.current("switchable-dripper", defaults: defaults)
+    #expect(fit?.size.name == "Hario Switch 03 with copper filter")
+    #expect(fit?.size.id == "switch-03", "the size picker still shows the size picked")
+    #expect(fit?.size.heldG == 330)
+    // What it takes up closed (80 g) it takes up while pouring too.
+    #expect(fit?.size.pourG == 400)
+    #expect(fit?.assumed == false, "a measured brewer is not an assumed one")
+    #expect(fit?.promptLine.contains("330 g with the valve closed") == true)
+    #expect(fit?.promptLine.contains("copper filter") == true)
+    #expect(fit?.promptLine.contains("330 g of plain water takes about 60 s") == true)
+
+    // 350 g closed fits the stock Switch 03 and not this one, so the pour is split.
+    var draft = overfilledSwitch()
+    draft.waterG = 350
+    draft.steps[1].targetCumulativeWaterG = 175
+    draft.steps[2].targetCumulativeWaterG = 350
+    #expect(switch03.fitted(draft) == nil)
+    let fitted = fit?.fitted(draft)
+    #expect(fitted != nil)
+    #expect(fitted.map { fit?.overfills($0.draft).isEmpty } == true)
+    #expect(fitted?.draft.waterG == 350)
+  }
+
+  @Test func addOnTakenOutIsTheStockBrewer() {
+    let defaults = scratchDefaults()
+    var addOn = copperFilter()
+    addOn.isOn = false
+    BrewerAddOn.save(addOn, for: "switchable-dripper", defaults: defaults)
+    let fit = BrewerFit.current("switchable-dripper", defaults: defaults)
+    #expect(fit?.size == switch03.size)
+    #expect(fit?.addOn == nil)
+    #expect(BrewerAddOn.saved(for: "switchable-dripper", defaults: defaults)?.heldG == 330)
+    BrewerAddOn.save(nil, for: "switchable-dripper", defaults: defaults)
+    #expect(BrewerAddOn.saved(for: "switchable-dripper", defaults: defaults) == nil)
+  }
+
+  @Test func addOnWithOnlyANameKeepsTheSize() {
+    let size = BrewerAddOn(name: "Mesh filter").applied(to: switch03.size)
+    #expect(size.heldG == 410 && size.pourG == 480)
+    #expect(BrewerAddOn(name: " ").isEmpty)
+    #expect(BrewerAddOn().shownName == "add-on")
+    let url = BrewerAddOn(link: "example.com/filter").url
+    #expect(url?.absoluteString == "https://example.com/filter")
+    #expect(BrewerAddOn(link: "not a link").url == nil)
+    #expect(BrewerAddOn(link: "javascript:alert(1)").url == nil)
+  }
+
+  @Test func engineGivesASlowerDrainItsTime() throws {
+    let defaults = scratchDefaults()
+    BrewerAddOn.save(copperFilter(), for: "switchable-dripper", defaults: defaults)
+    var draft = RecipeDraft()
+    draft.doseG = 20
+    draft.waterG = 300
+    draft.totalTimeS = 210
+    draft.steps = [
+      RecipeStepDraft(kind: .closeValve, startOffsetS: 0, instruction: "Close the valve."),
+      RecipeStepDraft(kind: .pour, startOffsetS: 0, targetCumulativeWaterG: 300),
+      RecipeStepDraft(kind: .openValve, startOffsetS: 120, instruction: "Open the valve."),
+      RecipeStepDraft(kind: .drawdown, startOffsetS: 150, instruction: "Let it drain."),
+    ]
+    // 300 g at 60 s for 330 g is 54.5 s; the stock brewer needs 15 s of that.
+    let plan = BrewEngine.plan(draft, methodKey: "switchable-dripper", defaults: defaults)
+    #expect(plan.draft.totalTimeS == 250)
+    #expect(plan.draft.steps.map(\.startOffsetS) == [0, 0, 120, 190])
+    #expect(plan.draft.waterG == 300)
+    #expect(plan.notes.count == 1)
+    #expect(plan.note?.contains("40 s later") == true)
+    #expect(RecipeEditorService.validate(named(plan.draft)) == nil)
+
+    // No drain timed, or a press, and nothing moves.
+    BrewerAddOn.save(
+      BrewerAddOn(name: "copper filter", heldG: 330), for: "switchable-dripper",
+      defaults: defaults)
+    #expect(
+      BrewEngine.plan(draft, methodKey: "switchable-dripper", defaults: defaults).notes.isEmpty)
+    BrewerAddOn.save(copperFilter(), for: "press", defaults: defaults)
+    #expect(BrewEngine.plan(draft, methodKey: "press", defaults: defaults).notes.isEmpty)
+  }
+
+  @Test func engineDelaysEachPourOnASlowCone() throws {
+    let defaults = scratchDefaults()
+    // 300 g in 45 s: 0.15 s a gram, 0.1 s more than the stock cone.
+    BrewerAddOn.save(
+      BrewerAddOn(name: "flow restrictor", drainS: 45, drainedG: 300), for: "cone-dripper",
+      defaults: defaults)
+    var draft = RecipeDraft()
+    draft.doseG = 20
+    draft.waterG = 300
+    draft.steps = [
+      RecipeStepDraft(kind: .bloom, startOffsetS: 0, targetCumulativeWaterG: 50),
+      RecipeStepDraft(kind: .pour, startOffsetS: 45, targetCumulativeWaterG: 200),
+      RecipeStepDraft(kind: .pour, startOffsetS: 90, targetCumulativeWaterG: 300),
+    ]
+    let plan = BrewEngine.plan(draft, methodKey: "cone-dripper", defaults: defaults)
+    // The bloom stays in the grounds; 150 g moves the next pour 15 s, 100 g the finish 10 s.
+    #expect(plan.draft.steps.map(\.startOffsetS) == [0, 45, 105])
+    #expect(plan.draft.totalTimeS == 90 + TimerPlanBuilder.tailS + 25)
+  }
 }
