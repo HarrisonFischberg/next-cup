@@ -39,7 +39,7 @@ enum BrewEngine {
       plan.draft = fitted.draft
       plan.notes.append(fitted.note)
     }
-    for rule in [foldSmallPours, givePoursTime] {
+    for rule in [foldSmallPours, givePoursTime, giveDrainsTime] {
       if let (changed, note) = rule(plan.draft, brewer) {
         plan.draft = changed
         plan.notes.append(note)
@@ -133,6 +133,60 @@ enum BrewEngine {
     fixed.steps = steps
     fixed.totalTimeS = draft.totalTimeS.map { $0 + delay }
     return (fixed, "Later steps start \(delay) s later so there is time to pour.")
+  }
+
+  /// Under this many seconds in all, a slower drain is not worth moving a brew for.
+  static let leastDrainDelayS = 5
+
+  /// A brewer fitted with something that slows the flow (measured by a test pour) drains every
+  /// pour later than the recipe expects: each step after water starts draining moves later by
+  /// what the add-on adds for that much water, and so does the finish. Water held behind a
+  /// closed valve counts when the valve opens; a bloom mostly stays in the grounds and does not.
+  static func giveDrainsTime(_ draft: RecipeDraft, brewer: BrewerFit?) -> (RecipeDraft, String)? {
+    guard let brewer, brewer.kind != .immersion, let extra = brewer.addOn?.extraSPerG else {
+      return nil
+    }
+    var steps = RecipeEditorService.sorted(draft.steps)
+    var delay = 0.0
+    var poured = 0.0
+    var held = 0.0
+    var closed = false
+    var lastDrainAt: Int?
+    for index in steps.indices {
+      steps[index].startOffsetS += Int(delay.rounded())
+      var draining = 0.0
+      switch steps[index].kind {
+      case .closeValve:
+        closed = true
+        held = 0
+      case .openValve:
+        closed = false
+        draining = held
+        held = 0
+      case .bypass: poured = max(poured, steps[index].targetCumulativeWaterG ?? poured)
+      case .bloom, .pour:
+        guard let target = steps[index].targetCumulativeWaterG else { continue }
+        let added = max(0, target - poured)
+        poured = max(poured, target)
+        if closed { held += added } else if steps[index].kind == .pour { draining = added }
+      default: break
+      }
+      if draining > 0 {
+        delay += draining * extra
+        lastDrainAt = steps[index].startOffsetS
+      }
+    }
+    let seconds = Int(delay.rounded())
+    guard seconds >= leastDrainDelayS, let lastDrainAt else { return nil }
+    var fixed = draft
+    fixed.steps = steps
+    // With no finish written, the usual tail after the last step is what gets longer.
+    let last = draft.steps.map(\.startOffsetS).max() ?? lastDrainAt
+    fixed.totalTimeS = (draft.totalTimeS ?? last + TimerPlanBuilder.tailS) + seconds
+    return (
+      fixed,
+      "Your \(brewer.size.name) drains slower, so the brew finishes about \(seconds) s later."
+    )
   }
 
   /// With no AI to tune the batch: what a much bigger or smaller pour-over needs from the
