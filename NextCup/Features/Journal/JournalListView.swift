@@ -113,6 +113,12 @@ struct JournalListView: View {
     }
     .safeAreaInset(edge: .bottom, spacing: 0) { toast }
     .toolbar {
+      if !logged.isEmpty || gettingStartedDismissed {
+        ToolbarItem(placement: .topBarLeading) {
+          Button("Import a journal page", systemImage: "doc.viewfinder") { showImport = true }
+            .accessibilityIdentifier("journal.scan")
+        }
+      }
       ToolbarItem(placement: .primaryAction) { SettingsGear(id: "journal.settings") }
       ToolbarItem(placement: .primaryAction) {
         // A tap logs a brew at once; holding opens the other ways to add one.
@@ -374,7 +380,23 @@ struct JournalListView: View {
       .accessibilityLabel("Filter")
       .accessibilityValue(count > 0 ? "\(count) on, \(active.sort.title)" : active.sort.title)
       .accessibilityIdentifier("journal.filter")
-      Spacer()
+      Spacer(minLength: DS.Space.xs)
+      if let last = logged.first, count == 0, search.isEmpty,
+        !DS.isBloom, !TodayCard.applies(to: last) {
+        Button { brewAgain(last) } label: {
+          ViewThatFits(in: .horizontal) {
+            Label("Repeat last", systemImage: "arrow.counterclockwise")
+              .fixedSize(horizontal: true, vertical: false)
+            Image(systemName: "arrow.counterclockwise")
+          }
+          .font(.subheadline.weight(.semibold))
+          .frame(minWidth: DS.Size.minTap, minHeight: DS.Size.minTap)
+        }
+        .foregroundStyle(DS.signal)
+        .accessibilityLabel("Repeat last")
+        .accessibilityHint(last.beanNames.first ?? last.method?.name ?? "Latest brew")
+        .accessibilityIdentifier("journal.repeatLast")
+      }
     }
     .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.xs)
     .background(DS.bg)

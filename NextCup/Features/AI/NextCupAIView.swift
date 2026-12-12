@@ -118,7 +118,7 @@ struct NextCupAIView: View {
   private func done(_ outcome: NextCupAI.Outcome) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: DS.Space.md) {
-        Text("Your Next Cup is ready").font(DS.Font.headline).foregroundStyle(DS.ink)
+        Text("Your Next Cup is ready").font(DS.Font.display).foregroundStyle(DS.ink)
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("nextcup.done")
         if !outcome.summary.isEmpty {
@@ -130,11 +130,13 @@ struct NextCupAIView: View {
         BrewerFitLine(draft: outcome.draft, methodKey: brew.method?.builtInKey, isAI: true)
         ForEach(outcome.changes, id: \.self) { change in
           VStack(alignment: .leading, spacing: 2) {
-            Text(change.what).font(.subheadline.weight(.semibold)).foregroundStyle(DS.ink)
+            Text(change.what).font(.headline).foregroundStyle(DS.signal)
             if !change.why.isEmpty {
               Text(change.why).font(.subheadline).foregroundStyle(DS.ink2)
             }
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(DS.Space.lg).background(DS.paper, in: RoundedRectangle(cornerRadius: DS.radius))
           .accessibilityElement(children: .combine)
         }
         if outcome.replacesEarlier {

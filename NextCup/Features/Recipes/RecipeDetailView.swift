@@ -96,13 +96,12 @@ private struct RecipeDetailContent: View {
   private var yieldMeasure: BrewYield { BrewYield(rawValue: yieldUnit) ?? .ml }
 
   /// The amount wheel: the amount picked, or the stop nearest what the recipe makes
-  /// (its water less what the grounds keep).
+  /// at the currently selected dose, including ice where applicable.
   private var shownYield: Binding<Double> {
     Binding(
       get: {
         yieldAmount
-          ?? yieldMeasure.nearest(
-            toMillilitres: recipe.waterG - BrewMath.absorption * recipe.doseG)
+          ?? yieldMeasure.nearestCup(for: scaled?.recipe ?? recipe.scalable)
           ?? yieldMeasure.options[0]
       },
       set: { yieldAmount = $0 })
@@ -151,12 +150,18 @@ private struct RecipeDetailContent: View {
         poster
         VStack(alignment: .leading, spacing: DS.Space.md) {
           nextCupNote
-          brewerRow
           if startFailed {
             StateBanner(kind: .error, message: "This recipe cannot be timed. Check its steps.")
           }
           if let revisionFailed { StateBanner(kind: .error, message: revisionFailed) }
-          beansRow
+          VStack(alignment: .leading, spacing: 0) {
+            if brewerFit != nil {
+              brewerRow
+              Hairline().opacity(0.4).padding(.horizontal, DS.Space.lg)
+            }
+            beansRow
+          }
+          .panel(DS.paper)
           doseControls
           grinderRow
           yieldControls
@@ -266,16 +271,17 @@ private struct RecipeDetailContent: View {
         if !stacked {
           BrewHero(
             glyph: recipe.method?.glyph ?? .cup, methodKey: recipe.method?.builtInKey,
-            role: .setup, size: 132)
+            role: .setup, size: 112)
         }
       }
+      Hairline().opacity(0.45)
       calculated
     }
     .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.sm).padding(.bottom, DS.Space.xl)
     .background {
       // Reaches far above the page so the bar and the status bar sit on it too.
       UnevenRoundedRectangle(
-        bottomLeadingRadius: 36, bottomTrailingRadius: 36, style: .continuous
+        bottomLeadingRadius: DS.radius, bottomTrailingRadius: DS.radius, style: .continuous
       )
       .fill(DS.kraft).padding(.top, -1000)
     }
@@ -310,6 +316,10 @@ private struct RecipeDetailContent: View {
           }
         } label: {
           HStack(spacing: DS.Space.sm) {
+            if !dts.isAccessibilitySize {
+              Image(systemName: "cup.and.saucer").foregroundStyle(DS.accent)
+                .frame(width: 24).accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
               Text(fit.size.name).font(DS.Font.headline).foregroundStyle(DS.ink)
               Text(BrewerSizeQuestion.holds(fit.size, methodKey: key)).font(.footnote)
@@ -328,7 +338,6 @@ private struct RecipeDetailContent: View {
         .accessibilityValue(fit.size.name)
         .accessibilityIdentifier("recipe.brewerSize")
       }
-      .tile()
     }
   }
 
@@ -353,9 +362,9 @@ private struct RecipeDetailContent: View {
       HStack(spacing: DS.Space.sm) {
         // At accessibility sizes the name needs the whole row.
         if !dts.isAccessibilitySize {
-          Image(systemName: "leaf.fill").foregroundStyle(DS.accent).accessibilityHidden(true)
+          Image(systemName: "leaf.fill").foregroundStyle(DS.accent).frame(width: 24).accessibilityHidden(true)
         }
-        Text(chosen?.name ?? (beans.isEmpty ? "Add your beans" : "Choose your beans"))
+        Text(chosen?.name ?? (beans.isEmpty ? "Add beans (optional)" : "Choose beans (optional)"))
           .font(DS.Font.headline).foregroundStyle(chosen == nil ? DS.ink2 : DS.ink)
           .multilineTextAlignment(.leading).minimumScaleFactor(0.7)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -364,7 +373,6 @@ private struct RecipeDetailContent: View {
       }
       .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.sm)
       .frame(maxWidth: .infinity, minHeight: DS.Size.primary)
-      .tile()
       .contentShape(Rectangle())
     }
     .accessibilityLabel("Beans")
@@ -412,15 +420,6 @@ private struct RecipeDetailContent: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .tile()
       .onAppear { if grindSetting.isEmpty, let recommended { grindSetting = recommended } }
-    } else {
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Grinder").font(.subheadline.weight(.bold)).foregroundStyle(DS.ink)
-        Text("Set in Settings").font(.footnote).foregroundStyle(DS.ink2)
-      }
-      .padding(DS.Space.md)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .tile()
-      .accessibilityElement(children: .combine)
     }
   }
 
@@ -436,7 +435,7 @@ private struct RecipeDetailContent: View {
   private var yieldControls: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: DS.Space.sm) {
-        Text("How much coffee?").font(.subheadline.weight(.bold)).foregroundStyle(DS.ink)
+        Text("Brewed coffee").font(.subheadline.weight(.bold)).foregroundStyle(DS.ink)
           .accessibilityAddTraits(.isHeader)
         Spacer(minLength: DS.Space.sm)
         // Tap buttons, not a wheel: a scroll past the card cannot change the unit.
@@ -590,7 +589,7 @@ private struct RecipeDetailContent: View {
     VStack(alignment: .leading, spacing: 0) {
       // Reset sits beside the title, so it comes and goes without moving what is below.
       HStack(alignment: .firstTextBaseline) {
-        tileTitle("Dose")
+        tileTitle("Coffee dose")
         Spacer(minLength: DS.Space.sm)
         if scaledDoseG != nil {
           Button("Reset to \(RecipeFormat.weight(recipe.doseG, units))") { scaledDoseG = nil }
@@ -666,8 +665,8 @@ private struct RecipeDetailContent: View {
     return LazyVGrid(columns: columns, alignment: .leading, spacing: DS.Space.sm) {
       ForEach(figures, id: \.id) { figure in
         VStack(alignment: .leading, spacing: 0) {
-          Text(figure.label).font(.caption).foregroundStyle(DS.onKraft.opacity(0.75))
-          Text(figure.value).font(DS.Font.mono(.subheadline, .bold)).foregroundStyle(DS.onKraft)
+          Text(figure.label).font(.caption.weight(.medium)).foregroundStyle(DS.onKraft.opacity(0.85))
+          Text(figure.value).font(DS.Font.data).foregroundStyle(DS.onKraft)
             .lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -681,8 +680,14 @@ private struct RecipeDetailContent: View {
   /// its instruction, with a quiet Edit next to the heading.
   @ViewBuilder private func stepPreview(_ steps: [RecipeStep]) -> some View {
     if steps.isEmpty {
-      Text("This recipe has no steps yet.").font(.body).foregroundStyle(DS.ink2)
-        .padding(.horizontal, DS.Space.lg)
+      VStack(alignment: .leading, spacing: DS.Space.sm) {
+        Text("Add a step to start the brew timer.").font(.body).foregroundStyle(DS.ink2)
+        Button("Add steps", action: changeSteps)
+          .font(.headline).foregroundStyle(DS.accent)
+          .frame(minHeight: DS.Size.minTap)
+          .accessibilityIdentifier("recipe.addSteps")
+      }
+      .padding(.horizontal, DS.Space.lg)
     } else {
       StepsAIEditor(
         draft: fitted?.draft ?? brewDraft, method: recipe.method, grinderName: grinder?.name,

@@ -98,7 +98,7 @@ struct ExploreView: View {
     NearbyRoasters(model: nearby) { finder = RoasterFinder() }
     SavedRoasters()
     VStack(alignment: .leading, spacing: DS.Space.sm) {
-      Text("ROASTERS").font(DS.Font.label).foregroundStyle(DS.ink2)
+      Text("Roasters").font(DS.Font.display).foregroundStyle(DS.ink)
         .accessibilityAddTraits(.isHeader)
       PaperBox {
         VStack(spacing: 0) {
@@ -123,7 +123,7 @@ struct ExploreView: View {
     }
     if let taxonomy {
       VStack(alignment: .leading, spacing: DS.Space.sm) {
-        Text("FLAVORS").font(DS.Font.label).foregroundStyle(DS.ink2)
+        Text("Flavors").font(DS.Font.display).foregroundStyle(DS.ink)
           .accessibilityAddTraits(.isHeader)
         PaperBox {
           NavigationLink {
@@ -140,7 +140,7 @@ struct ExploreView: View {
 
   private func sectionRow(_ title: String, _ detail: String, _ symbol: String) -> some View {
     HStack(spacing: DS.Space.md) {
-      Image(systemName: symbol).foregroundStyle(DS.ink2).frame(width: 24).accessibilityHidden(true)
+      Image(systemName: symbol).foregroundStyle(DS.signal).frame(width: 44, height: 44).background(DS.kraft, in: Circle()).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         Text(title).font(DS.Font.headline).foregroundStyle(DS.ink)
         Text(detail).font(.footnote).foregroundStyle(DS.ink2)

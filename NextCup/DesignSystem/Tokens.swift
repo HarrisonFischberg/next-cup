@@ -319,8 +319,8 @@ enum AppStyle: String, CaseIterable, Identifiable {
         control: .sticker, numbers: .condensed)
     case .sundayStudio:
       Flavor(
-        bodyDesign: .rounded, displayDesign: .rounded, displayWeight: .heavy, radius: 22,
-        density: .airy, control: .pill, numbers: .rounded, caps: false, motion: .playful,
+        bodyDesign: .rounded, displayDesign: .rounded, displayWeight: .bold, radius: 18,
+        density: .regular, control: .pill, numbers: .rounded, caps: false, motion: .playful,
         accentReadout: true)
     case .morningEdition, .steelBlue:
       Flavor(

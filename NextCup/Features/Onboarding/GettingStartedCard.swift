@@ -44,11 +44,17 @@ struct GettingStartedCard: View {
         }
         .accessibilityLabel("Hide getting started")
       }
-      VStack(alignment: .leading, spacing: DS.Space.sm) {
+      SteelButton(title: "Log a brew", action: logBrew)
+      Button("Import a journal page", action: importPage)
+        .font(.body.weight(.semibold)).foregroundStyle(DS.signal)
+        .frame(maxWidth: .infinity, minHeight: DS.Size.minTap)
+        .accessibilityIdentifier("journal.import")
+      Hairline()
+      VStack(alignment: .leading, spacing: 0) {
         ForEach(steps, id: \.title) { step in
           HStack(spacing: DS.Space.sm) {
             Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
-              .foregroundStyle(step.done ? DS.sage : DS.line).accessibilityHidden(true)
+              .foregroundStyle(step.done ? DS.signal : DS.line).accessibilityHidden(true)
             if step.title == "Add your first bag" && !step.done {
               Button(step.title) { storedTab = AppTab.beans.rawValue }
                 .foregroundStyle(DS.ink).underline()
@@ -62,11 +68,6 @@ struct GettingStartedCard: View {
           .accessibilityValue(step.done ? "Done" : "Not done")
         }
       }
-      SteelButton(title: "Log a brew", action: logBrew)
-      Button("Import a journal page", action: importPage)
-        .font(.body.weight(.semibold)).foregroundStyle(DS.ink)
-        .frame(maxWidth: .infinity, minHeight: DS.Size.minTap)
-        .accessibilityIdentifier("journal.import")
     }
     .padding(DS.Space.lg)
     .background(
