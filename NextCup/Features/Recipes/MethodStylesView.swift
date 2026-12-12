@@ -201,8 +201,10 @@ struct RecipeMeasures: View {
           Text(item.value).font(DS.Font.mono(.footnote, .semibold)).foregroundStyle(DS.ink)
             .lineLimit(1).minimumScaleFactor(0.75)
         }
-        .accessibilityElement(children: .combine)
       }
     }
+    // One spoken line: a card that combines its children drops the cells of a lazy grid.
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(figures.map { "\($0.label) \($0.value)" }.joined(separator: ", "))
   }
 }
