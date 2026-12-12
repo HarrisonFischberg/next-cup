@@ -18,9 +18,17 @@ struct DataExporter {
   let store: Store
 
   func archive(now: Date = Date()) throws -> DataArchive {
+    try Self.archive(in: store.context, now: now)
+  }
+
+  /// Reads every row of `context` into plain values. Not tied to the main actor, so the
+  /// daily backup reads through a context of its own, off the main thread.
+  nonisolated static func archive(in context: ModelContext, now: Date = Date()) throws
+    -> DataArchive
+  {
     func rows<M: Identified>(_ type: M.Type) throws -> [M] {
       // Sort keys are read once per row, not once per comparison.
-      try store.context.fetch(FetchDescriptor<M>())
+      try context.fetch(FetchDescriptor<M>())
         .map { (row: $0, key: ($0.createdAt, $0.id.uuidString)) }
         .sorted { $0.key < $1.key }.map(\.row)
     }

@@ -91,10 +91,13 @@ final class NextCupAuto {
     guard job == nil,
       let id = defaults.string(forKey: Self.pendingKey).flatMap(UUID.init(uuidString:))
     else { return }
-    let brews = (try? store.context.fetch(FetchDescriptor<Brew>())) ?? []
-    guard isEnabled, let brew = brews.first(where: { $0.id == id }),
-      Self.applies(to: brew, among: brews)
-    else { return finish(.idle) }
+    // Only this brew and any logged after it are read, not the whole journal.
+    guard isEnabled, let brew = try? store.find(Brew.self, id: id) else { return finish(.idle) }
+    let date = brew.date
+    let later =
+      (try? store.context.fetch(FetchDescriptor<Brew>(predicate: #Predicate { $0.date > date })))
+      ?? []
+    guard Self.applies(to: brew, among: later) else { return finish(.idle) }
     // Route would quietly fall to Apple's model here, but the user picked a provider: ask first.
     if let provider = notice() {
       status = .needsNotice(provider)
