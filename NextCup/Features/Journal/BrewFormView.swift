@@ -328,13 +328,16 @@ struct BrewFormView: View {
 
   // MARK: Sections
 
-  @ViewBuilder private func equipment(_ model: BrewFormModel, _ fields: Set<BrewParameter>) -> some View {
+  @ViewBuilder private func equipment(_ model: BrewFormModel, _ fields: Set<BrewParameter>)
+    -> some View
+  {
     beansSection(model)
     if fields.contains(.grind) { grinderPicker(model) }
   }
 
   private func header(_ model: BrewFormModel) -> some View {
-    let layout = dts.isAccessibilitySize
+    let layout =
+      dts.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
     return VStack(alignment: .leading, spacing: DS.Space.xs) {
       layout {
@@ -342,15 +345,19 @@ struct BrewFormView: View {
           .font(DS.Font.display).foregroundStyle(DS.ink)
           .dynamicTypeSize(...DS.displayCap)
           .accessibilityAddTraits(.isHeader)
-        if !locked, model.draft.doseG == nil, model.draft.waterG == nil, model.draft.targets == nil {
+        if !locked, model.draft.doseG == nil, model.draft.waterG == nil, model.draft.targets == nil
+        {
           if !dts.isAccessibilitySize { Spacer(minLength: DS.Space.sm) }
           Button {
             model.draft.doseG = BrewFormModel.defaultDoseG
             model.draft.waterG = BrewFormModel.defaultWaterG
           } label: {
-            Label("Use \(RecipeFormat.weight(BrewFormModel.defaultDoseG, units)) / \(RecipeFormat.weight(BrewFormModel.defaultWaterG, units))", systemImage: "plus.circle")
-              .font(.subheadline.weight(.semibold)).foregroundStyle(DS.signal)
-              .frame(minHeight: DS.Size.minTap)
+            Label(
+              "Use \(RecipeFormat.weight(BrewFormModel.defaultDoseG, units)) / \(RecipeFormat.weight(BrewFormModel.defaultWaterG, units))",
+              systemImage: "plus.circle"
+            )
+            .font(.subheadline.weight(.semibold)).foregroundStyle(DS.signal)
+            .frame(minHeight: DS.Size.minTap)
           }
           .accessibilityHint("Fill the dose and water. You can adjust both before saving.")
           .accessibilityIdentifier("brewform.useDefaults")
@@ -890,10 +897,13 @@ struct BrewFormView: View {
       if !model.draft.canSave {
         let missingDose = (model.draft.doseG ?? 0) <= 0
         let missingWater = (model.draft.waterG ?? 0) <= 0
-        Text(missingDose && missingWater ? "Add dose and water to save" :
-          (missingDose ? "Add a dose to save" : "Add water to save"))
-          .font(.footnote).foregroundStyle(DS.ink2)
-          .accessibilityIdentifier("brewform.missing")
+        Text(
+          missingDose && missingWater
+            ? "Add dose and water to save"
+            : (missingDose ? "Add a dose to save" : "Add water to save")
+        )
+        .font(.footnote).foregroundStyle(DS.ink2)
+        .accessibilityIdentifier("brewform.missing")
       }
       SteelButton(title: "Save brew", isLoading: model.isSaving) { model.save() }
         .disabled(!model.canSave)

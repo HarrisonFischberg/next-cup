@@ -362,7 +362,8 @@ private struct RecipeDetailContent: View {
       HStack(spacing: DS.Space.sm) {
         // At accessibility sizes the name needs the whole row.
         if !dts.isAccessibilitySize {
-          Image(systemName: "leaf.fill").foregroundStyle(DS.accent).frame(width: 24).accessibilityHidden(true)
+          Image(systemName: "leaf.fill").foregroundStyle(DS.accent).frame(width: 24)
+            .accessibilityHidden(true)
         }
         Text(chosen?.name ?? (beans.isEmpty ? "Add beans (optional)" : "Choose beans (optional)"))
           .font(DS.Font.headline).foregroundStyle(chosen == nil ? DS.ink2 : DS.ink)
@@ -665,7 +666,8 @@ private struct RecipeDetailContent: View {
     return LazyVGrid(columns: columns, alignment: .leading, spacing: DS.Space.sm) {
       ForEach(figures, id: \.id) { figure in
         VStack(alignment: .leading, spacing: 0) {
-          Text(figure.label).font(.caption.weight(.medium)).foregroundStyle(DS.onKraft.opacity(0.85))
+          Text(figure.label).font(.caption.weight(.medium)).foregroundStyle(
+            DS.onKraft.opacity(0.85))
           Text(figure.value).font(DS.Font.data).foregroundStyle(DS.onKraft)
             .lineLimit(1).minimumScaleFactor(0.7)
         }

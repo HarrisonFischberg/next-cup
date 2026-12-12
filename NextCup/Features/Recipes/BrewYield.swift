@@ -36,7 +36,9 @@ enum BrewYield: String, CaseIterable {
   /// "12 oz": the amount in the cup, including espresso output in this
   /// unit, the way the amount wheel reads it. Nil without both dose and water.
   func amountText(doseG: Double?, waterG: Double?) -> String? {
-    guard let doseG, let waterG, let cup = BrewMath.cupG(waterG: waterG, doseG: doseG) else { return nil }
+    guard let doseG, let waterG, let cup = BrewMath.cupG(waterG: waterG, doseG: doseG) else {
+      return nil
+    }
     let amount = cup / millilitres
     guard amount > 0 else { return nil }
     let digits = self == .cups ? 0...1 : 0...0

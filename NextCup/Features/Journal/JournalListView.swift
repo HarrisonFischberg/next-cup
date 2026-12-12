@@ -382,8 +382,11 @@ struct JournalListView: View {
       .accessibilityIdentifier("journal.filter")
       Spacer(minLength: DS.Space.xs)
       if let last = logged.first, count == 0, search.isEmpty,
-        !DS.isBloom, !TodayCard.applies(to: last) {
-        Button { brewAgain(last) } label: {
+        !DS.isBloom, !TodayCard.applies(to: last)
+      {
+        Button {
+          brewAgain(last)
+        } label: {
           ViewThatFits(in: .horizontal) {
             Label("Repeat last", systemImage: "arrow.counterclockwise")
               .fixedSize(horizontal: true, vertical: false)

@@ -150,7 +150,8 @@ struct MethodStylesView: View {
         Text("By \(credit)").font(.subheadline.weight(.medium)).foregroundStyle(DS.accent)
       }
       if let note = recipe.tuningNote, !note.isEmpty {
-        Text(note).font(.subheadline).foregroundStyle(DS.ink2).fixedSize(horizontal: false, vertical: true)
+        Text(note).font(.subheadline).foregroundStyle(DS.ink2).fixedSize(
+          horizontal: false, vertical: true)
       }
       Hairline().opacity(0.5)
       RecipeMeasures(recipe: recipe, units: units)
@@ -189,7 +190,9 @@ struct RecipeMeasures: View {
 
   var body: some View {
     LazyVGrid(
-      columns: [GridItem(.adaptive(minimum: minimumWidth), spacing: DS.Space.xs, alignment: .leading)],
+      columns: [
+        GridItem(.adaptive(minimum: minimumWidth), spacing: DS.Space.xs, alignment: .leading)
+      ],
       alignment: .leading, spacing: DS.Space.sm
     ) {
       ForEach(figures, id: \.label) { item in

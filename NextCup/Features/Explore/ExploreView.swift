@@ -140,7 +140,9 @@ struct ExploreView: View {
 
   private func sectionRow(_ title: String, _ detail: String, _ symbol: String) -> some View {
     HStack(spacing: DS.Space.md) {
-      Image(systemName: symbol).foregroundStyle(DS.signal).frame(width: 44, height: 44).background(DS.kraft, in: Circle()).accessibilityHidden(true)
+      Image(systemName: symbol).foregroundStyle(DS.signal).frame(width: 44, height: 44).background(
+        DS.kraft, in: Circle()
+      ).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         Text(title).font(DS.Font.headline).foregroundStyle(DS.ink)
         Text(detail).font(.footnote).foregroundStyle(DS.ink2)

@@ -112,7 +112,8 @@ struct RecipeLibraryView: View {
         if searching {
           if matches.isEmpty {
             EmptyState(
-              title: "No matches", message: "No recipe matches “\(search)”. Try a method or a name.",
+              title: "No matches",
+              message: "No recipe matches “\(search)”. Try a method or a name.",
               actionTitle: "Clear search", action: { search = "" })
           } else {
             ForEach(groups, id: \.title) { group in section(group.title, group.recipes) }
