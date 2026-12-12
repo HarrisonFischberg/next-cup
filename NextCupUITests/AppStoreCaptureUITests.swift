@@ -147,6 +147,20 @@ final class AppStoreCaptureUITests: XCTestCase {
     taste.tap()
     XCTAssertTrue(element("taste.screen").waitForExistence(timeout: 5))
     element("taste.sour").tap()
+    // A two-line note makes the page long enough to scroll the step dots clear of the bar
+    // while the whole note sits above Save taste.
+    let notes = app.descendants(matching: .any).matching(
+      NSPredicate(format: "placeholderValue BEGINSWITH 'Anything else'")
+    ).firstMatch
+    notes.tap()
+    notes.typeText("Lemony and a little thin. Grind finer next time, same water.")
+    app.buttons["Done"].firstMatch.tap()
+    // The keyboard has to be gone before the page can be measured.
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+    let written = app.descendants(matching: .any).matching(
+      NSPredicate(format: "value BEGINSWITH 'Lemony'")
+    ).firstMatch
+    lift(written, above: app.buttons["Save taste"], by: 26)
     try shoot("06-taste")
   }
 
