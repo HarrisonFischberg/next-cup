@@ -42,6 +42,50 @@ extension DataArchive {
     return url
   }
 
+  // MARK: The journal people already have
+
+  /// `Fixtures/journal-1.7.store` is a journal written with the data model version 1.7
+  /// shipped with. It is never regenerated: a change to a model that stops this store
+  /// opening, or loses what is in it, would do the same to every journal in the field, and
+  /// needs a new schema version with a migration stage before it ships.
+  @Test func theJournalVersion1_7WroteStillOpensWithEverythingInIt() throws {
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appendingPathComponent("Fixtures/journal-1.7.store")
+    let url = try folder().appendingPathComponent("journal.store")
+    try FileManager.default.copyItem(at: fixture, to: url)
+    let container = try NextCupContainer.make(url: url)
+    let context = container.mainContext
+
+    let brews = try context.fetch(FetchDescriptor<Brew>(sortBy: [SortDescriptor(\.date)]))
+    #expect(brews.map(\.notes) == ["Fixture brew 0", "Fixture brew 1", "Fixture brew 2"])
+    #expect(brews.map(\.ratingTenths) == [30, 35, 40])
+    #expect(brews.map(\.isFavorite) == [false, false, true])
+    #expect(brews.allSatisfy { $0.doseG == 15 && $0.waterG == 250 && $0.verdict == .balanced })
+    #expect(brews.allSatisfy { $0.method?.name == "Fixture V60" })
+    #expect(brews.allSatisfy { $0.recipe?.name == "Fixture 15 to 250" })
+    #expect(brews.allSatisfy { $0.grinder?.name == "Fixture Grinder" })
+    #expect(brews.allSatisfy { $0.waterProfile?.name == "Fixture Water" })
+    #expect(brews.allSatisfy { $0.beans?.first?.bean?.name == "Fixture Gesha" })
+    #expect(brews[0].suggestionsMade?.first?.toValue == "18")
+    #expect(brews[0].aiRequests?.first?.modelID == "fixture-model")
+
+    let bean = try #require(try context.fetch(FetchDescriptor<Bean>()).first)
+    #expect(bean.roaster?.city == "Portland")
+    #expect(bean.bagFlavorNotes == ["jasmine", "peach"])
+    #expect(bean.roastLevel == .light && bean.ratingTenths == 45)
+    #expect(bean.photo == Data([1, 2, 3, 4]))
+    #expect(bean.brewUses?.count == 3)
+
+    let recipe = try #require(try context.fetch(FetchDescriptor<Recipe>()).first)
+    #expect(recipe.isFavorite && recipe.doseG == 15 && recipe.waterG == 250)
+    #expect(recipe.steps?.first?.targetCumulativeWaterG == 50)
+    #expect(try context.fetch(FetchDescriptor<TaxonomyAlias>()).first?.rawValue == "panama")
+
+    context.insert(Brew())
+    try context.save()
+    #expect(try context.fetchCount(FetchDescriptor<Brew>()) == 4)
+  }
+
   // MARK: Lookups
 
   @Test func findReturnsTheOneBrewAmongManySavedOrNot() throws {
