@@ -68,7 +68,7 @@ final class StepsAIEditUITests: XCTestCase {
       try shot("4-saved")
       // The saved recipe is the user's own, so the next fix changes it in place, with Undo.
       let time = element("recipe.time")
-      XCTAssertTrue(time.label.contains("4:00"), time.label)
+      XCTAssertTrue(total("4:00").waitForExistence(timeout: 5))
       bring(element("recipe.steps.change"), above: 0.45)
       element("recipe.steps.ai").tap()
       XCTAssertTrue(idea.waitForExistence(timeout: 5))
@@ -76,13 +76,18 @@ final class StepsAIEditUITests: XCTestCase {
       element("recipe.revise.go").tap()
       XCTAssertTrue(element("recipe.revise.result").waitForExistence(timeout: 10))
       element("recipe.revise.use").tap()
+      /// The Brew steps summary line, which ends in the total time.
+      func total(_ clock: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "· \(clock)"))
+          .firstMatch
+      }
       let undo = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Undo")).firstMatch
       XCTAssertTrue(undo.waitForExistence(timeout: 5))
-      XCTAssertTrue(time.label.contains("4:30"), time.label)
+      XCTAssertTrue(total("4:30").waitForExistence(timeout: 5))
       try shot("5-undo")
       undo.tap()
       XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
-      XCTAssertTrue(time.label.contains("4:00"), time.label)
+      XCTAssertTrue(total("4:00").waitForExistence(timeout: 5))
       app.terminate()
     }
   }
