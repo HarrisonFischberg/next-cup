@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import NextCupKit
 import Security
@@ -391,6 +392,89 @@ struct BackupStore: Sendable {
     return url
   }
 
+  /// Writes today's backup of `archive` unless one exists. Photos are not written into the
+  /// backup: each is kept once in `Photos`, named by its hash, and the backup names it. A
+  /// photo that every kept backup shares is stored one time, not once per day.
+  @discardableResult
+  func backUp(_ archive: DataArchive, now: Date = Date()) throws -> URL? {
+    guard !hasBackup(for: now) else { return nil }
+    var archive = archive
+    try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+    func keep(_ photo: inout Data?, _ ref: inout String?) throws {
+      guard let data = photo else { return }
+      let name = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+      let file = photos.appendingPathComponent(name)
+      if !FileManager.default.fileExists(atPath: file.path) {
+        try data.write(to: file, options: [.atomic, .completeFileProtection])
+      }
+      (photo, ref) = (nil, name)
+    }
+    for index in archive.beans.indices {
+      var row = archive.beans[index]
+      try keep(&row.photo, &row.photoRef)
+      archive.beans[index] = row
+    }
+    for index in archive.brews.indices {
+      var row = archive.brews[index]
+      try keep(&row.photo, &row.photoRef)
+      archive.brews[index] = row
+    }
+    let url = try backUp(now: now) { try DataExporter.encode(archive) }
+    dropUnusedPhotos()
+    return url
+  }
+
+  /// Reads a backup (or any export) with its photos put back. A photo whose file is gone
+  /// is left out; the rest of the backup still restores.
+  @MainActor static func archive(at url: URL) throws -> DataArchive {
+    var archive = try DataImporter.decode(Data(contentsOf: url))
+    let photos = url.deletingLastPathComponent().appendingPathComponent("Photos")
+    func fill(_ photo: inout Data?, _ ref: inout String?) {
+      guard let name = ref else { return }
+      // A hash only: never a path out of the folder.
+      if photo == nil, name.allSatisfy(\.isHexDigit) {
+        photo = try? Data(contentsOf: photos.appendingPathComponent(name))
+      }
+      ref = nil
+    }
+    for index in archive.beans.indices {
+      var row = archive.beans[index]
+      fill(&row.photo, &row.photoRef)
+      archive.beans[index] = row
+    }
+    for index in archive.brews.indices {
+      var row = archive.brews[index]
+      fill(&row.photo, &row.photoRef)
+      archive.brews[index] = row
+    }
+    return archive
+  }
+
+  private var photos: URL { directory.appendingPathComponent("Photos", isDirectory: true) }
+
+  /// Removes photo files no kept backup names. If any backup cannot be read, nothing is
+  /// removed: a photo is never dropped on a guess.
+  private func dropUnusedPhotos() {
+    struct Refs: Decodable {
+      struct Row: Decodable { var photoRef: String? }
+      var beans: [Row]
+      var brews: [Row]
+    }
+    var used = Set<String>()
+    for backup in list() {
+      guard let data = try? Data(contentsOf: backup.url),
+        let refs = try? JSONDecoder().decode(Refs.self, from: data)
+      else { return }
+      used.formUnion((refs.beans + refs.brews).compactMap(\.photoRef))
+    }
+    let files =
+      (try? FileManager.default.contentsOfDirectory(at: photos, includingPropertiesForKeys: nil))
+      ?? []
+    for file in files where !used.contains(file.lastPathComponent) {
+      try? FileManager.default.removeItem(at: file)
+    }
+  }
+
   /// Whether the day of `now` already has its backup.
   func hasBackup(for now: Date = Date()) -> Bool {
     FileManager.default.fileExists(atPath: file(for: now).path)
@@ -462,6 +546,7 @@ struct DataEraser {
 
   static func clearKeychain() {
     SecItemDelete([kSecClass: kSecClassGenericPassword] as CFDictionary)
+    KeychainStore.forgetAll()
   }
 
   /// `.<store name>_SUPPORT/_EXTERNAL_DATA` next to the store file.

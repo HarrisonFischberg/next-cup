@@ -1,7 +1,9 @@
 import Foundation
 import NextCupKit
+import Security
 import SwiftData
 import Testing
+import UIKit
 
 @testable import NextCup
 
@@ -21,6 +23,14 @@ private enum EarlySchema: VersionedSchema {
     var notes: String = ""
 
     init(notes: String) { self.notes = notes }
+  }
+}
+
+extension DataArchive {
+  fileprivate func with(exportedAt: Date) -> DataArchive {
+    var copy = self
+    copy.exportedAt = exportedAt
+    return copy
   }
 }
 
@@ -99,12 +109,109 @@ private enum EarlySchema: VersionedSchema {
     await BackupStatus.runDaily(container, defaults: defaults, backups: backups)?.value
 
     let file = try #require(backups.list().first)
-    let archive = try DataImporter.decode(Data(contentsOf: file.url))
+    let archive = try BackupStore.archive(at: file.url)
     #expect(archive.brews.map(\.notes) == ["juicy"])
     #expect(archive.brewBeans.count == 1)
     #expect(archive.beans.first?.photo == Data([1, 2, 3]))
     #expect(defaults.string(forKey: BackupStatus.errorKey) == nil)
     #expect(BackupStatus.runDaily(container, defaults: defaults, backups: backups) == nil)
+  }
+
+  /// Seven daily backups of a journal with photos hold each photo once, restore it, and
+  /// drop it once no kept backup names it.
+  @Test func backupsKeepEachPhotoOnceAndRestoreIt() throws {
+    let directory = try folder()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let container = try NextCupContainer.make(inMemory: true)
+    let bag = Data((0..<50_000).map { UInt8(truncatingIfNeeded: $0) })
+    let cup = Data((0..<50_000).map { UInt8(truncatingIfNeeded: $0 &* 7) })
+    let bean = Bean(name: "Geometry")
+    bean.photo = bag
+    container.mainContext.insert(bean)
+    let brew = Brew()
+    brew.photo = cup
+    container.mainContext.insert(brew)
+    try container.mainContext.save()
+    let backups = BackupStore(directory: directory)
+    let photos = directory.appendingPathComponent("Photos")
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    func day(_ offset: Int) -> Date { start.addingTimeInterval(Double(offset) * 86_400) }
+    func archive() throws -> DataArchive {
+      try DataExporter.archive(in: container.mainContext)
+    }
+
+    for offset in 0..<3 { #expect(try backups.backUp(archive(), now: day(offset)) != nil) }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: photos.path).count == 2)
+    let newest = try #require(backups.list().first)
+    // The backup file itself carries no photo: it stays small however many photos there are.
+    #expect(try Data(contentsOf: newest.url).count < 20_000)
+    let restored = try BackupStore.archive(at: newest.url)
+    #expect(restored.beans.first?.photo == bag)
+    #expect(restored.brews.first?.photo == cup)
+    #expect(restored == (try archive()).with(exportedAt: restored.exportedAt))
+
+    // The brew's photo is removed; once every backup that named it has rotated out, so has it.
+    brew.photo = nil
+    try container.mainContext.save()
+    for offset in 3..<10 { try backups.backUp(archive(), now: day(offset)) }
+    #expect(backups.list().count == 7)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: photos.path).count == 1)
+    #expect(try BackupStore.archive(at: backups.list()[0].url).beans.first?.photo == bag)
+  }
+
+  /// An older backup carries its photos inside the file; it still restores.
+  @Test func aBackupFromBeforeStillRestoresItsPhotos() throws {
+    let directory = try folder()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let container = try NextCupContainer.make(inMemory: true)
+    let bean = Bean(name: "Geometry")
+    bean.photo = Data([9, 8, 7])
+    container.mainContext.insert(bean)
+    try container.mainContext.save()
+    let backups = BackupStore(directory: directory)
+    let url = try #require(
+      try backups.backUp { try DataExporter.encode(DataExporter.archive(in: container.mainContext)) })
+    #expect(try BackupStore.archive(at: url).beans.first?.photo == Data([9, 8, 7]))
+  }
+
+  // MARK: AI key
+
+  /// The Keychain cannot be read while the iPhone is locked. A key read earlier in the run
+  /// still answers, and changing or removing the key is seen at once.
+  @Test func aKeyReadOnceStillAnswersWhenTheKeychainCannot() throws {
+    let service = "test.nextcup.\(UUID().uuidString)"
+    let keychain = KeychainStore(service: service)
+    defer { try? keychain.removeKey(for: .anthropic) }
+    try keychain.setKey("sk-one", for: .anthropic)
+    #expect(try keychain.key(for: .anthropic) == "sk-one")
+    // Stands in for the lock: the item is gone from the Keychain behind the store's back.
+    SecItemDelete(
+      [
+        kSecClass: kSecClassGenericPassword, kSecAttrService: service,
+        kSecAttrAccount: AIProvider.anthropic.rawValue,
+      ] as CFDictionary)
+    #expect(try KeychainStore(service: service).key(for: .anthropic) == "sk-one")
+    #expect(KeychainStore(service: service).hasKey(for: .anthropic))
+
+    try keychain.setKey("sk-two", for: .anthropic)
+    #expect(try keychain.key(for: .anthropic) == "sk-two")
+    try keychain.removeKey(for: .anthropic)
+    #expect(try keychain.key(for: .anthropic) == nil)
+    try keychain.setKey("sk-three", for: .anthropic)
+    KeychainStore.forgetAll()
+    #expect(try keychain.key(for: .anthropic) == "sk-three")
+  }
+
+  // MARK: Photos
+
+  @Test func aPhotoIsDecodedOnceAndABadFileIsNotAPhoto() throws {
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8))
+    let jpeg = try #require(renderer.image { $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+      .jpegData(compressionQuality: 0.8))
+    let first = try #require(DecodedPhoto.image(jpeg))
+    #expect(DecodedPhoto.image(Data(jpeg)) === first)
+    #expect(first.size == UIImage(data: jpeg)?.size)
+    #expect(DecodedPhoto.image(Data([1, 2, 3])) == nil)
   }
 
   // MARK: Updating from an older build

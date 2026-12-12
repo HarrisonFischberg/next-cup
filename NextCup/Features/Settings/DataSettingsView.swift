@@ -19,9 +19,7 @@ enum BackupStatus {
     return Task {
       let failure = await Task.detached(priority: .utility) { () -> String? in
         do {
-          try backups.backUp {
-            try DataExporter.encode(DataExporter.archive(in: ModelContext(container)))
-          }
+          try backups.backUp(DataExporter.archive(in: ModelContext(container)))
           return nil
         } catch {
           return error.localizedDescription
@@ -252,7 +250,7 @@ struct DataSettingsView: View {
     do {
       stages = ["Checking the file", "Comparing with your journal", "Ready to review"]
       stage = 0
-      let archive = try DataImporter.decode(Data(contentsOf: url))
+      let archive = try BackupStore.archive(at: url)
       stage = 1
       let checked = try DataImporter(store: store).plan(for: archive)
       stage = 2

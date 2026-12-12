@@ -100,7 +100,7 @@ struct PaperImportView: View {
           .accessibilityIdentifier("import.error")
       }
       Section {
-        if let photo = model.photo, let image = UIImage(data: photo) {
+        if let photo = model.photo, let image = DecodedPhoto.image(photo) {
           Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 220)
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Photo of the journal page")
@@ -207,7 +207,7 @@ struct PaperImportView: View {
     @Bindable var model = model
     return Form {
       reviewBanner
-      if let photo = model.photo, let image = UIImage(data: photo) {
+      if let photo = model.photo, let image = DecodedPhoto.image(photo) {
         Section {
           Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 160)
             .frame(maxWidth: .infinity)

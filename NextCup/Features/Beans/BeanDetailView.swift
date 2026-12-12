@@ -69,7 +69,7 @@ struct BeanDetailView: View {
         attributes
         if !BeanDetailsAI.pending(for: bean).isEmpty { aiSuggestion }
         if !bean.bagFlavorNotes.isEmpty { flavor }
-        if let data = bean.photo, let image = UIImage(data: data) { bagPhoto(image) }
+        if let data = bean.photo, let image = DecodedPhoto.image(data) { bagPhoto(image) }
         freezer
         brews
       }
