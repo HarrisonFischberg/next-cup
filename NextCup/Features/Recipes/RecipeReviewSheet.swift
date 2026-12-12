@@ -52,19 +52,7 @@ struct RecipeReviewSheet: View {
       if review.changes.isEmpty {
         Text("Nothing: your steps already work.").font(.body).foregroundStyle(DS.ink2)
       }
-      ForEach(Array(review.changes.enumerated()), id: \.offset) { _, change in
-        HStack(alignment: .firstTextBaseline, spacing: DS.Space.sm) {
-          Image(systemName: "sparkles").foregroundStyle(DS.accent).accessibilityHidden(true)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(change.what).font(.body.weight(.semibold)).foregroundStyle(DS.ink)
-            if !change.why.isEmpty {
-              Text(change.why).font(.subheadline).foregroundStyle(DS.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-          }
-        }
-        .accessibilityElement(children: .combine)
-      }
+      ReviewChangesList(changes: review.changes)
     }
   }
 

@@ -52,6 +52,8 @@ private struct RecipeDetailContent: View {
   @Query(sort: \Bean.name) private var allBeans: [Bean]
   @State private var beanID: UUID?
   @State private var addingBean = false
+  /// Brew again came with a bean that is finished or gone: none is picked in its place.
+  @State private var keepsNoBean = false
   @State private var grindSetting = ""
   @AppStorage(BrewFormModel.lastGrinderKey) private var lastGrinderID = ""
   @AppStorage(BrewYield.unitKey) private var yieldUnit = BrewYield.defaultUnit.rawValue
@@ -67,6 +69,10 @@ private struct RecipeDetailContent: View {
   @AppStorage private var brewerSizeID: String
   /// The dose a brew too big for the brewer was brought down to, and the sentence saying so.
   @State private var capped: (doseG: Double, note: String)?
+  @Environment(\.modelContext) private var context
+  /// This recipe before "Edit with AI" changed it in place, for Undo.
+  @State private var beforeRevision: RecipeDraft?
+  @State private var revisionFailed: String?
 
   init(recipe: Recipe) {
     self.recipe = recipe
@@ -149,6 +155,7 @@ private struct RecipeDetailContent: View {
           if startFailed {
             StateBanner(kind: .error, message: "This recipe cannot be timed. Check its steps.")
           }
+          if let revisionFailed { StateBanner(kind: .error, message: revisionFailed) }
           beansRow
           doseControls
           grinderRow
@@ -176,11 +183,19 @@ private struct RecipeDetailContent: View {
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if !steps.isEmpty {
-        SteelButton(title: "Start brew", action: startBrew)
-          .accessibilityIdentifier("recipe.start")
-          .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.md)
-          .background(DS.bg, ignoresSafeAreaEdges: .bottom)
-          .overlay(alignment: .top) { Hairline().opacity(0.5) }
+        VStack(spacing: DS.Space.sm) {
+          if let beforeRevision {
+            SteelToast(message: "Steps changed by AI", actionTitle: "Undo") {
+              undoRevision(beforeRevision)
+            }
+            .accessibilityIdentifier("recipe.revise.undo")
+          }
+          SteelButton(title: "Start brew", action: startBrew)
+            .accessibilityIdentifier("recipe.start")
+        }
+        .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.md)
+        .background(DS.bg, ignoresSafeAreaEdges: .bottom)
+        .overlay(alignment: .top) { Hairline().opacity(0.5) }
       }
     }
     .navigationDestination(item: $timerSetup) { TimerView(setup: $0) }
@@ -206,6 +221,9 @@ private struct RecipeDetailContent: View {
             recipe.builtInKey == nil ? "Duplicate" : "Customize",
             systemImage: recipe.builtInKey == nil ? "plus.square.on.square" : "slider.horizontal.3"
           ) { editor = .copy(recipe.id) }
+          ShareLink(item: recipe.shareText(units)) {
+            Label("Share", systemImage: "square.and.arrow.up")
+          }
         } label: {
           Label("Recipe actions", systemImage: "ellipsis.circle")
         }
@@ -357,12 +375,18 @@ private struct RecipeDetailContent: View {
       BeanEditorView(target: .new, onSaved: { choose($0) }) { addingBean = false }
     }
     .onAppear {
-      if let id = router?.startBeanID, let bean = beans.first(where: { $0.id == id }) {
+      if let again = router?.startAgain {
+        apply(again)
+      } else if let id = router?.startBeanID, let bean = beans.first(where: { $0.id == id }) {
         router?.startBeanID = nil
         choose(bean)
-      } else if beanID == nil, let first = beans.first {
+      } else if beanID == nil, !keepsNoBean, let first = beans.first {
         choose(first)
       }
+    }
+    // Brew again on the recipe this page already shows.
+    .onChange(of: router?.startAgain) { _, again in
+      if let again { apply(again) }
     }
   }
 
@@ -660,10 +684,9 @@ private struct RecipeDetailContent: View {
       Text("This recipe has no steps yet.").font(.body).foregroundStyle(DS.ink2)
         .padding(.horizontal, DS.Space.lg)
     } else {
-      let draft = fitted?.draft ?? brewDraft
-      let rows = draft.steps.enumerated().map { BrewStepRow(index: $0, step: $1) }
-      let totalS = max(draft.totalTimeS ?? 0, (rows.last?.startS ?? 0) + 30)
-      BrewStepsCard(rows: rows, totalS: totalS, units: units, onEdit: changeSteps)
+      StepsAIEditor(
+        draft: fitted?.draft ?? brewDraft, method: recipe.method, grinderName: grinder?.name,
+        units: units, onEdit: changeSteps, accept: useRevision)
     }
   }
 
@@ -684,6 +707,43 @@ private struct RecipeDetailContent: View {
     var draft = fitted?.draft ?? brewDraft
     draft.name = "\(recipe.name) (\(size))"
     editor = .prepared(draft)
+  }
+
+  /// The AI's revised steps become the recipe to brew. One of the user's own recipes at its
+  /// own size is changed in place, with Undo; anything else (a built-in, or another size)
+  /// is saved as a new recipe that opens on top, and the original stays.
+  private func useRevision(_ review: RecipeReviewAI.Review) {
+    let service = RecipeEditorService(store: Store(context: context))
+    var draft = review.draft
+    // In place only when the steps shown were the recipe's own: a batch tuning or a fit to
+    // the brewer is for this brew, and must not be written into the recipe unseen.
+    let inPlace = editsInPlace && tuning == nil && fitted == nil
+    let before = inPlace ? service.draft(from: recipe, asCopy: false) : nil
+    draft.sourceID = before?.sourceID
+    if before == nil { draft.name = RecipeReviewAI.revisedName(recipe.name) }
+    switch service.save(draft) {
+    case .failure(let failure):
+      revisionFailed = failure.message
+    case .success(let saved):
+      revisionFailed = nil
+      guard let before else {
+        savedCopy = saved.id
+        return
+      }
+      beforeRevision = before
+      Task {
+        try? await Task.sleep(for: .seconds(8))
+        if !Task.isCancelled, beforeRevision == before { beforeRevision = nil }
+      }
+    }
+  }
+
+  private func undoRevision(_ before: RecipeDraft) {
+    beforeRevision = nil
+    if case .failure(let failure) = RecipeEditorService(store: Store(context: context)).save(before)
+    {
+      revisionFailed = failure.message
+    }
   }
 
   @ViewBuilder private var credit: some View {
@@ -721,6 +781,25 @@ private struct RecipeDetailContent: View {
     .max { $0.date < $1.date }
     let last = brews.max { $0.date < $1.date }
     grindSetting = onRecipe?.grindSetting ?? recipeGrind ?? last?.grindSetting ?? grindSetting
+  }
+
+  /// Brew again: the saved brew's bean, dose, grind and grinder. A bean that is finished or
+  /// deleted leaves none picked, and a deleted grinder keeps the current one.
+  private func apply(_ again: BrewAgainStart) {
+    router?.startAgain = nil
+    if let bean = beans.first(where: { $0.id == again.beanID }) {
+      choose(bean)
+    } else {
+      beanID = nil
+    }
+    keepsNoBean = beanID == nil
+    if let dose = again.doseG, dose > 0 {
+      scaledDoseG = abs(dose - recipe.doseG) < 0.0001 ? nil : dose
+    }
+    if let id = again.grinderID, grinders.contains(where: { $0.id == id }) {
+      lastGrinderID = id.uuidString
+    }
+    if !again.grindSetting.isEmpty { grindSetting = again.grindSetting }
   }
 
   private func startBrew() {

@@ -295,6 +295,52 @@ struct AIClientTests {
     #expect(sent.contains("\"web_search\""))
   }
 
+  @Test func researchIsKeptToTheSitesGiven() async throws {
+    let anthropic = StubTransport([ok(#"{"content":[{"type":"text","text":"Use 1:16."}]}"#)])
+    _ = try await client(anthropic).research(
+      "q", system: "s", provider: .anthropic, model: "m", domains: ["a.example", "b.example"])
+    var sent = String(
+      decoding: try #require(await anthropic.requests.first?.httpBody), as: UTF8.self)
+    #expect(sent.contains(#""allowed_domains":["a.example","b.example"]"#))
+    let openAI = StubTransport([
+      ok(#"{"output":[{"type":"message","content":[{"type":"output_text","text":"x"}]}]}"#)
+    ])
+    _ = try await client(openAI).research(
+      "q", system: "s", provider: .openAI, model: "m", domains: ["a.example"])
+    sent = String(decoding: try #require(await openAI.requests.first?.httpBody), as: UTF8.self)
+    #expect(sent.contains(#""filters":{"allowed_domains":["a.example"]}"#))
+    let counts = [await anthropic.requests.count, await openAI.requests.count]
+    #expect(counts == [1, 1], "nothing to fall back from")
+  }
+
+  /// A provider that refuses the list is asked once more with no list. Nothing else is asked
+  /// twice: a search that ran was billed, so one call never costs more than its searches.
+  @Test func researchFallsBackToTheOpenWebOnlyWhenTheListIsRefused() async throws {
+    let stub = StubTransport([
+      .success(HTTPResult(status: 400, body: Data())),
+      ok(#"{"content":[{"type":"text","text":"Use 1:16."}]}"#),
+    ])
+    let research = try await client(stub).research(
+      "q", system: "s", provider: .anthropic, model: "m", domains: ["a.example"])
+    #expect(research.notes == "Use 1:16.")
+    let bodies = await stub.requests.map { String(decoding: $0.httpBody ?? Data(), as: UTF8.self) }
+    #expect(bodies.count == 2)
+    #expect(bodies[0].contains("allowed_domains") && !bodies[1].contains("allowed_domains"))
+
+    let empty = StubTransport([ok(#"{"content":[{"type":"server_tool_use"}]}"#)])
+    await #expect(throws: AIError.invalidResponse) {
+      try await client(empty).research(
+        "q", system: "s", provider: .anthropic, model: "m", domains: ["a.example"])
+    }
+    let rejected = StubTransport([.success(HTTPResult(status: 401, body: Data()))])
+    await #expect(throws: AIError.keyRejected) {
+      try await client(rejected).research(
+        "q", system: "s", provider: .anthropic, model: "m", domains: ["a.example"])
+    }
+    let attempts = [await empty.requests.count, await rejected.requests.count]
+    #expect(attempts == [1, 1], "a search that ran, or a bad key, is not asked twice")
+  }
+
   @Test func researchWithoutTextIsDiscardedAndNeedsDisclosure() async {
     let stub = StubTransport([ok(#"{"content":[{"type":"server_tool_use"}]}"#)])
     await #expect(throws: AIError.invalidResponse) {
@@ -304,6 +350,227 @@ struct AIClientTests {
       try await client(stub, disclosed: []).research(
         "q", system: "s", provider: .openAI, model: "m")
     }
+  }
+}
+
+@Suite("AIClient streaming")
+struct AIClientStreamingTests {
+  private let schema = JSONSchema.object([
+    "field": .string(allowed: ["grind", "temperature"]), "delta": .integer,
+  ])
+
+  private func payload() -> AIRequestPayload {
+    AIRequestPayload(system: "s", userText: "u", schemaName: "suggest", schema: schema)
+  }
+
+  private func client(_ stub: StubTransport, waits: Waits = Waits()) -> AIClient {
+    AIClient(
+      transport: stub, key: { _ in "sk-test" }, disclosureAccepted: { _ in true },
+      backoff: .seconds(1), sleep: { await waits.add($0) })
+  }
+
+  private func ok(_ body: String) -> Result<HTTPResult, Error> {
+    .success(HTTPResult(status: 200, body: Data(body.utf8)))
+  }
+
+  /// A streamed Anthropic answer whose JSON arrives in two pieces, after a thinking block.
+  private let anthropicStream = #"""
+    event: message_start
+    data: {"type":"message_start","message":{"id":"m","content":[],"stop_reason":null}}
+
+    event: content_block_start
+    data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}
+
+    event: content_block_stop
+    data: {"type":"content_block_stop","index":0}
+
+    event: content_block_start
+    data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}
+
+    event: ping
+    data: {"type":"ping"}
+
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"field\":\"gri"}}
+
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nd\",\"delta\":-2}"}}
+
+    event: content_block_stop
+    data: {"type":"content_block_stop","index":1}
+
+    event: message_delta
+    data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}
+
+    event: message_stop
+    data: {"type":"message_stop"}
+
+    """#
+
+  @Test func requestsAskForAStream() async throws {
+    let stub = StubTransport([ok(anthropicStream), ok(anthropicStream)])
+    _ = try await client(stub).send(payload(), provider: .anthropic, model: "m")
+    _ = try? await client(stub).research("q", system: "s", provider: .anthropic, model: "m")
+    for request in await stub.requests {
+      let sent = String(decoding: try #require(request.httpBody), as: UTF8.self)
+      #expect(sent.contains("\"stream\":true"))
+    }
+  }
+
+  @Test func aStreamedAnthropicAnswerIsPutBackTogether() async throws {
+    let stub = StubTransport([ok(anthropicStream)])
+    let result = try await client(stub).send(payload(), provider: .anthropic, model: "m")
+    #expect(String(decoding: result.json, as: UTF8.self) == #"{"delta":-2,"field":"grind"}"#)
+  }
+
+  @Test func windowsLineEndingsReadTheSame() async throws {
+    let stub = StubTransport([ok(anthropicStream.replacingOccurrences(of: "\n", with: "\r\n"))])
+    let result = try await client(stub).send(payload(), provider: .anthropic, model: "m")
+    #expect(String(decoding: result.json, as: UTF8.self) == #"{"delta":-2,"field":"grind"}"#)
+  }
+
+  @Test func aStreamCutOffBeforeItsEndIsNotAnAnswer() async {
+    let cut = anthropicStream.components(separatedBy: "event: message_delta")[0]
+    let stub = StubTransport([ok(cut), ok(anthropicStream)])
+    await #expect(throws: AIError.invalidResponse) {
+      try await client(stub).send(payload(), provider: .anthropic, model: "m")
+    }
+    #expect(await stub.requests.count == 1, "a half answer may have been billed: not sent again")
+  }
+
+  @Test func anErrorInsideAStreamIsTheProviderBeingUnavailable() async {
+    let failed = #"""
+      event: message_start
+      data: {"type":"message_start","message":{"id":"m","content":[]}}
+
+      event: error
+      data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}
+
+      """#
+    let stub = StubTransport([ok(failed)])
+    await #expect(throws: AIError.unavailable(nil)) {
+      try await client(stub).send(payload(), provider: .anthropic, model: "m")
+    }
+    #expect(await stub.requests.count == 1)
+  }
+
+  @Test func streamedAnthropicResearchKeepsItsCitations() async throws {
+    let stream = #"""
+      event: content_block_start
+      data: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"s1","name":"web_search","input":{}}}
+
+      event: content_block_delta
+      data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"v60\"}"}}
+
+      event: content_block_start
+      data: {"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"s1","content":[{"type":"web_search_result","url":"https://uncited.example","title":"Not used"}]}}
+
+      event: content_block_start
+      data: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":"","citations":[]}}
+
+      event: content_block_delta
+      data: {"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://beanbench.coffee/v60","title":"V60"}}}
+
+      event: content_block_delta
+      data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Most use 15 g"}}
+
+      event: content_block_delta
+      data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" to 250 g."}}
+
+      event: message_delta
+      data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}
+
+      event: message_stop
+      data: {"type":"message_stop"}
+
+      """#
+    let stub = StubTransport([ok(stream)])
+    let research = try await client(stub).research(
+      "Brewer: V60", system: "sys", provider: .anthropic, model: "m")
+    #expect(research.notes == "Most use 15 g to 250 g.")
+    #expect(research.sources.map(\.url.absoluteString) == ["https://beanbench.coffee/v60"])
+  }
+
+  @Test func aStreamedOpenAIAnswerIsReadFromItsLastEvent() async throws {
+    let stream = #"""
+      event: response.created
+      data: {"type":"response.created","response":{"id":"r","output":[]}}
+
+      event: response.output_text.delta
+      data: {"type":"response.output_text.delta","delta":"{\"field\""}
+
+      event: response.completed
+      data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"field\":\"grind\",\"delta\":-2}"}]}]}}
+
+      """#
+    let stub = StubTransport([ok(stream)])
+    let result = try await client(stub).send(payload(), provider: .openAI, model: "m")
+    #expect(String(decoding: result.json, as: UTF8.self) == #"{"delta":-2,"field":"grind"}"#)
+  }
+
+  @Test func aFailedOrUnfinishedOpenAIStreamIsNotAnAnswer() async {
+    let failed = #"""
+      event: response.created
+      data: {"type":"response.created","response":{"id":"r","output":[]}}
+
+      event: response.failed
+      data: {"type":"response.failed","response":{"id":"r","status":"failed"}}
+
+      """#
+    await #expect(throws: AIError.unavailable(nil)) {
+      try await client(StubTransport([ok(failed)])).send(
+        payload(), provider: .openAI, model: "m")
+    }
+    let cut = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{}}\n\n"
+    await #expect(throws: AIError.invalidResponse) {
+      try await client(StubTransport([ok(cut)])).send(payload(), provider: .openAI, model: "m")
+    }
+  }
+
+  @Test func aDroppedConnectionIsNotSentAgain() async {
+    let stub = StubTransport([.failure(URLError(.networkConnectionLost)), ok(anthropicStream)])
+    await #expect(throws: AIError.unavailable(nil)) {
+      try await client(stub).send(payload(), provider: .anthropic, model: "m")
+    }
+    #expect(await stub.requests.count == 1)
+  }
+
+  @Test(arguments: [(7.0, Duration.seconds(7)), (0.2, .seconds(1)), (.nan, .seconds(1))])
+  func theProvidersRetryAfterIsHonoured(asked: Double, waited: Duration) async throws {
+    let waits = Waits()
+    let busy = Result<HTTPResult, Error>.success(
+      HTTPResult(status: 429, body: Data(), retryAfter: asked))
+    let stub = StubTransport([busy, ok(anthropicStream)])
+    _ = try await client(stub, waits: waits).send(payload(), provider: .anthropic, model: "m")
+    #expect(await waits.values == [waited])
+  }
+
+  @Test(arguments: [31.0, 600, 1e300])
+  func aProviderAskingForALongWaitIsReportedAtOnce(asked: Double) async {
+    let waits = Waits()
+    let busy = Result<HTTPResult, Error>.success(
+      HTTPResult(status: 429, body: Data(), retryAfter: asked))
+    let stub = StubTransport([busy, ok(anthropicStream)])
+    await #expect(throws: AIError.unavailable(429)) {
+      try await client(stub, waits: waits).send(payload(), provider: .anthropic, model: "m")
+    }
+    #expect(await waits.values.isEmpty)
+    #expect(await stub.requests.count == 1)
+  }
+
+  @Test func aLineSeparatorInsideAnAnswerDoesNotCutItsEvent() async throws {
+    let stream = """
+      data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+      data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"One.\u{2028}Two."}}
+
+      data: {"type":"message_stop"}
+
+      """
+    let stub = StubTransport([ok(stream)])
+    let research = try await client(stub).research(
+      "q", system: "s", provider: .anthropic, model: "m")
+    #expect(research.notes == "One.\u{2028}Two.")
   }
 }
 

@@ -31,6 +31,28 @@ struct RecipeFormatTests {
     #expect(RecipeFormat.temperature(100, imperial) == "212°F")
   }
 
+  @Test func shareTextListsTheRecipeAndItsSteps() {
+    let recipe = Recipe(name: "Morning Switch", doseG: 15, waterG: 250)
+    recipe.tempC = 94
+    recipe.totalTimeS = 180
+    recipe.grindSetting = "5"
+    recipe.grinderName = "Ode"
+    let pour = RecipeStep(order: 0, kind: .pour, startOffsetS: 0)
+    pour.targetCumulativeWaterG = 250
+    let stir = RecipeStep(order: 1, kind: .stir, startOffsetS: 30)
+    stir.instruction = "Three gentle turns."
+    recipe.steps = [stir, pour]
+    #expect(
+      recipe.shareText(grams) == """
+        Morning Switch
+        15 g coffee · 250 g water · 94°C · 3:00 total
+        Grind: 5 on Ode
+
+        0:00  Pour to 250 g
+        0:30  Stir. Three gentle turns.
+        """)
+  }
+
   @Test func stepIsSpokenAsKindTimeTarget() {
     let spoken = RecipeFormat.spokenStep(
       kind: .pour, startOffsetS: 85, targetG: 250, units: grams)

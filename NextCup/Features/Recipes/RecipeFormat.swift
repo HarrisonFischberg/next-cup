@@ -105,6 +105,36 @@ enum RecipeFormat {
 }
 
 extension Recipe {
+  /// The whole recipe as plain text, for the share sheet: paste it into a note or a message.
+  func shareText(_ units: UnitPreferences) -> String {
+    var facts = [
+      "\(RecipeFormat.weight(doseG, units)) coffee", "\(RecipeFormat.weight(waterG, units)) water",
+    ]
+    if includesIce, let iceG { facts.append("\(RecipeFormat.weight(iceG, units)) ice") }
+    if let tempC { facts.append(RecipeFormat.temperature(tempC, units)) }
+    if let totalTimeS { facts.append("\(RecipeFormat.clock(totalTimeS)) total") }
+    var lines = [name]
+    if let method { lines.append(method.name) }
+    lines.append(facts.joined(separator: " · "))
+    if let grindSetting, !grindSetting.isEmpty {
+      lines.append("Grind: \(grindSetting)" + (grinderName.map { " on \($0)" } ?? ""))
+    }
+    lines.append("")
+    for step in orderedSteps {
+      var line = "\(RecipeFormat.clock(step.startOffsetS))  \(RecipeFormat.title(step.kind))"
+      if let target = step.targetCumulativeWaterG {
+        line += " to \(RecipeFormat.weight(target, units))"
+      }
+      if !step.instruction.isEmpty { line += ". \(step.instruction)" }
+      lines.append(line)
+    }
+    if let tuningNote, !tuningNote.isEmpty { lines += ["", tuningNote] }
+    if let credit, !credit.isEmpty {
+      lines += ["", "Recipe by \(credit)" + (creditURL.map { " (\($0.absoluteString))" } ?? "")]
+    }
+    return lines.joined(separator: "\n")
+  }
+
   /// Steps in timeline order.
   var orderedSteps: [RecipeStep] {
     (steps ?? []).sorted { ($0.order, $0.startOffsetS) < ($1.order, $1.startOffsetS) }

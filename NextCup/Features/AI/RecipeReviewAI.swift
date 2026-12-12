@@ -96,14 +96,82 @@ enum RecipeReviewAI {
     those sources agree on, then fit them to the note.
     """ + "\n" + format
 
+  /// "Edit with AI" on Start brew: the user says what is off with the steps they are about
+  /// to brew, and only that changes.
+  private static let reviseSystem = """
+    You are an expert specialty coffee barista adjusting a home brewer's recipe just before \
+    they brew it. Their note says what is wrong with the steps. Change only what the note \
+    asks for and keep everything else exactly as it is: the same coffee, total water, \
+    temperature and grind, the same steps in the same order, the same pour amounts and the \
+    same instruction wording. When a change moves a step in time (a longer steep, a shorter \
+    finish), move every later step and totalTimeS by the same number of seconds, so the gaps \
+    they did not complain about stay as they were. Add or remove a step only when the note \
+    needs it. When the note names a number, use it exactly. When it only says too short, too \
+    long, too much or too little, change that one thing by a sensible amount (about a \
+    quarter) and leave the rest of the recipe alone. Rewrite an instruction only when its \
+    step changed, so its words match the new time or amount. changes lists each thing you \
+    changed, as what (a few words with the old and the new value, for example "Steep 1:20 \
+    to 1:50") and why (one sentence), and nothing you left alone. Keep the recipe's name.
+    """ + "\n" + format
+    + "\nHere summary is one sentence on what is different from their recipe, and grind is empty."
+
   /// The web search before Create with AI, run only with a keyed provider.
   static let researchSystem = """
     You research coffee recipes for a home brewer. Search well-known specialty coffee \
-    sites (for example beanbench.coffee and the brew guides of established roasters and \
-    coffee educators) for popular, well-regarded recipes for the brewer named that fit \
-    what they want. Answer in under 200 words: the dose, water, ratio, temperature, grind, \
-    pour or steep schedule and timing the sources recommend, and where they disagree.
+    sites (beanbench.coffee, the brewer's maker, and the brew guides of established \
+    roasters and coffee educators) for popular, well-regarded recipes for the brewer named \
+    that fit what they want. Answer in under 200 words with the one or two recipes that fit \
+    best, each as these lines and nothing else: Recipe (its name and who wrote it), Dose, \
+    Water, Ratio, Temperature, Grind, Schedule (each pour or steep with its time and \
+    running total), Total time. Leave out a line the source does not give; never guess a \
+    number. End with one line, Disagreements, on where the sources differ.
     """
+
+  /// The sites the web search is kept to: the makers of the brewers the app knows, and
+  /// roasters and educators whose brew guides are widely used. Subdomains are included.
+  /// A provider that refuses the list is asked on the open web (`AIClient.research`).
+  static let researchSites = [
+    "beanbench.coffee", "jameshoffmann.co.uk", "baristahustle.com", "coffeeadastra.com",
+    "scottrao.com", "perfectdailygrind.com", "sca.coffee", "europeancoffeetrip.com",
+    "aeropress.com", "chemexcoffeemaker.com", "hario-usa.com", "fellowproducts.com",
+    "counterculturecoffee.com", "bluebottlecoffee.com", "stumptowncoffee.com",
+    "onyxcoffeelab.com", "intelligentsia.com", "squaremilecoffee.com", "timwendelboe.no",
+    "georgehowellcoffee.com", "sweetmarias.com", "prima-coffee.com", "clivecoffee.com",
+    "home-barista.com",
+  ]
+
+  /// The check that an answer's numbers are ones a real recipe for the brewer uses.
+  struct Sanity {
+    var reference: BrewReference
+    /// The recipe or brew the AI started from; its own numbers are never the mistake.
+    var from: RecipeDraft?
+    /// A next cup: the dose, water and temperature may only move a little from `from`.
+    var smallSteps = false
+    /// Off when the user's note names numbers of its own. Those come first, so the answer
+    /// is not checked at all: asking again would talk the AI out of what they asked for.
+    var strict = true
+
+    /// For a brewer and what the user typed. Nil for a brewer with no reference.
+    init?(
+      method: BrewMethod?, note: String = "", from: RecipeDraft? = nil, smallSteps: Bool = false
+    ) {
+      guard
+        let reference = BrewReference.find(methodKey: method?.builtInKey, style: method?.style)
+      else { return nil }
+      self.reference = reference
+      self.from = from
+      self.smallSteps = smallSteps
+      strict = !note.contains(where: \.isNumber)
+    }
+
+    func problem(_ draft: RecipeDraft) -> String? {
+      strict ? reference.problem(draft, from: from, smallSteps: smallSteps) : nil
+    }
+
+    func mended(_ draft: RecipeDraft) -> (draft: RecipeDraft, note: String)? {
+      strict ? reference.mended(draft, from: from, smallSteps: smallSteps) : nil
+    }
+  }
 
   static var isAvailable: Bool { DirectAI.route != nil }
   /// Who the tap sends the recipe to; nil when Apple's model answers on the iPhone.
@@ -163,7 +231,7 @@ enum RecipeReviewAI {
   /// photo, no beans, no brews.
   static func payload(
     _ draft: RecipeDraft, methodName: String?, note: String, grinder: String? = nil,
-    brewer: BrewerFit? = nil
+    brewer: BrewerFit? = nil, reference: String? = nil
   ) -> AIRequestPayload {
     var lines = [
       "Recipe: \(draft.name)" + (methodName.map { " on a \($0)" } ?? ""),
@@ -174,6 +242,7 @@ enum RecipeReviewAI {
     ]
     if let line = grinderLine(grinder, methodName: methodName) { lines.append(line) }
     if let brewer { lines.append(brewer.promptLine) }
+    if let reference { lines.append(reference) }
     let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
     if !trimmed.isEmpty { lines.append("Their note: \(trimmed)") }
     lines.append("Steps:")
@@ -187,6 +256,95 @@ enum RecipeReviewAI {
       system: improveSystem, userText: lines.joined(separator: "\n"),
       schemaName: "recipe_review", schema: schema)
   }
+
+  /// The same text "Improve with AI" sends, with the note read as a complaint about the steps.
+  static func revisePayload(
+    _ draft: RecipeDraft, methodName: String?, critique: String, grinder: String? = nil,
+    brewer: BrewerFit? = nil, reference: String? = nil
+  ) -> AIRequestPayload {
+    var payload = payload(
+      draft, methodName: methodName, note: critique, grinder: grinder, brewer: brewer,
+      reference: reference)
+    payload.system = reviseSystem
+    payload.schemaName = "recipe_revise"
+    return payload
+  }
+
+  /// The name of a recipe saved from "Edit with AI": "Steep then release (AI edit)". A name
+  /// that already ends that way is left alone.
+  static func revisedName(_ name: String) -> String {
+    name.hasSuffix(" (AI edit)") ? name : "\(name) (AI edit)"
+  }
+
+  /// True when a tap on "Edit with AI" can go somewhere: a model answers, or the keyed
+  /// provider's notice is still to be shown.
+  static var canRevise: Bool {
+    #if DEBUG
+      if fakesRevision { return true }
+    #endif
+    return isAvailable || DirectAI.pendingDisclosure != nil
+  }
+
+  /// The steps about to be brewed, changed only where `critique` says they are off. The
+  /// answer's grind is not used: the recipe's own grind is not sent, so it stays. The dose,
+  /// water and temperature may move only a little (`Sanity.smallSteps`), and the brewer's
+  /// size holds as for every other recipe answer.
+  static func revise(
+    _ draft: RecipeDraft, method: BrewMethod?, critique: String, grinder: String?
+  ) async throws -> Review {
+    let brewer = BrewerFit.current(method?.builtInKey)
+    let sanity = Sanity(method: method, note: critique, from: draft, smallSteps: true)
+    let payload = revisePayload(
+      draft, methodName: method?.name, critique: critique, grinder: grinder, brewer: brewer,
+      reference: sanity?.reference.promptLine())
+    #if DEBUG
+      if fakesRevision {
+        try await Task.sleep(for: .milliseconds(600))
+        guard let review = parse(fakeRevision(of: draft), base: draft, source: "On this iPhone")
+        else { throw AIError.invalidResponse }
+        return review
+      }
+    #endif
+    return try await review(payload, base: draft, brewer: brewer, sanity: sanity)
+  }
+
+  #if DEBUG
+    /// UI tests and screenshots: the live AI cannot run in the simulator, so `-fakeReviseAI`
+    /// answers through the same parsing with the longest wait 30 seconds longer.
+    static let fakesRevision = ProcessInfo.processInfo.arguments.contains("-fakeReviseAI")
+    static func fakeRevision(of draft: RecipeDraft) -> [String: Any] {
+      let steps = RecipeEditorService.sorted(draft.steps)
+      let end = draft.totalTimeS ?? (steps.last?.startOffsetS ?? 0) + 30
+      // The step that waits longest, so the change is one a person would ask for.
+      let waits = steps.indices.filter { steps[$0].kind == .wait }
+      let longest = (waits.isEmpty ? Array(steps.indices) : waits).max {
+        gap(steps, $0, end) < gap(steps, $1, end)
+      }
+      let from = longest.map { gap(steps, $0, end) } ?? 0
+      return [
+        "summary": "The steep is 30 seconds longer. Everything else is as it was.",
+        "changes": [
+          [
+            "what": "Steep \(RecipeFormat.clock(from)) to \(RecipeFormat.clock(from + 30))",
+            "why": "A longer steep pulls more from the coffee, which is what you asked for.",
+          ]
+        ],
+        "name": "", "doseG": draft.doseG, "waterG": draft.waterG, "tempC": draft.tempC ?? 0,
+        "totalTimeS": end + 30, "grind": "",
+        "steps": steps.enumerated().map { index, step -> [String: Any] in
+          [
+            "kind": step.kind.rawValue,
+            "atS": step.startOffsetS + (index > (longest ?? steps.count) ? 30 : 0),
+            "waterG": step.targetCumulativeWaterG ?? 0, "instruction": step.instruction,
+          ]
+        },
+      ]
+    }
+
+    private static func gap(_ steps: [RecipeStepDraft], _ index: Int, _ end: Int) -> Int {
+      (index + 1 < steps.count ? steps[index + 1].startOffsetS : end) - steps[index].startOffsetS
+    }
+  #endif
 
   /// What the web search is asked: the same brewer, grinder and note Create with AI sends.
   static func researchQuestion(methodName: String, style: String, note: String, grinder: String?)
@@ -203,11 +361,12 @@ enum RecipeReviewAI {
   /// its web search found. No beans, brews or photos.
   static func createPayload(
     methodName: String, style: String, note: String, grinder: String? = nil,
-    research: WebResearch? = nil, brewer: BrewerFit? = nil
+    research: WebResearch? = nil, brewer: BrewerFit? = nil, reference: String? = nil
   ) -> AIRequestPayload {
     let lines = [
       "Brewer: \(methodName) (\(style))",
       brewer?.promptLine,
+      reference,
       grinderLine(grinder, methodName: methodName),
       "What they want: \(note.trimmingCharacters(in: .whitespacesAndNewlines))",
       research.map { "What coffee sites recommend:\n\($0.notes)" },
@@ -219,41 +378,57 @@ enum RecipeReviewAI {
 
   static func review(
     _ payload: AIRequestPayload, base: RecipeDraft, mode: Mode = .improve,
-    brewer: BrewerFit? = nil
+    brewer: BrewerFit? = nil, sanity: Sanity? = nil
   ) async throws -> Review {
     let (answer, source) = try await DirectAI.send(payload)
     guard let review = parse(answer, base: base, source: source, mode: mode) else {
       throw AIError.invalidResponse
     }
     return try await fit(
-      review, brewer: brewer, payload: payload, base: base, mode: mode,
+      review, brewer: brewer, payload: payload, base: base, mode: mode, sanity: sanity,
       send: { try await DirectAI.send($0) })
   }
 
-  /// Never hands back a recipe that overfills the brewer. One that does is asked for again
-  /// once, with the problem spelled out; if the second answer still overfills (or fails), the
-  /// first one's pours are split to fit and its summary says so.
+  /// Never hands back a recipe that overfills the brewer, or (with `sanity`) one whose
+  /// numbers no real recipe for the brewer uses. One that does either is asked for again
+  /// once, with the problems spelled out. If the second answer still overfills (or fails),
+  /// the pours are split to fit and the summary says so. If its numbers are still wrong
+  /// they are moved to the nearest ones the brewer is brewed with (`BrewReference.mended`),
+  /// and an answer too far out for that is thrown away.
   static func fit(
     _ review: Review, brewer: BrewerFit?, payload: AIRequestPayload, base: RecipeDraft,
-    mode: Mode,
+    mode: Mode, sanity: Sanity? = nil,
     send: (AIRequestPayload) async throws -> (answer: [String: Any], source: String)
   ) async throws -> Review {
-    guard let brewer, let problem = brewer.problem(review.draft) else { return review }
+    let wrong = sanity?.problem(review.draft)
+    let problems = [wrong, brewer?.problem(review.draft)].compactMap { $0 }
+    guard !problems.isEmpty else { return review }
     var again = payload
-    again.userText += "\n\n" + problem
+    again.userText += "\n\n" + problems.joined(separator: " ")
+    var best = review
     if let reply = try? await send(again),
       let second = parse(reply.answer, base: base, source: reply.source, mode: mode),
-      brewer.problem(second.draft) == nil
+      sanity?.problem(second.draft) == nil
     {
-      return second
+      if brewer?.problem(second.draft) == nil { return second }
+      // Its numbers are now right and only the pours need splitting.
+      if wrong != nil { best = second }
     }
     try Task.checkCancellation()
-    guard let fitted = brewer.fitted(review.draft), brewer.problem(fitted.draft) == nil,
+    if let sanity, sanity.problem(best.draft) != nil {
+      guard let mended = sanity.mended(best.draft),
+        RecipeEditorService.validate(mended.draft) == nil
+      else { throw AIError.invalidResponse }
+      best.draft = mended.draft
+      best.summary = [best.summary, mended.note].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    guard let brewer, brewer.problem(best.draft) != nil else { return best }
+    guard let fitted = brewer.fitted(best.draft), brewer.problem(fitted.draft) == nil,
       RecipeEditorService.validate(fitted.draft) == nil
     else { throw AIError.invalidResponse }
-    var fixed = review
+    var fixed = best
     fixed.draft = fitted.draft
-    fixed.summary = [review.summary, fitted.note].filter { !$0.isEmpty }.joined(separator: " ")
+    fixed.summary = [best.summary, fitted.note].filter { !$0.isEmpty }.joined(separator: " ")
     return fixed
   }
 

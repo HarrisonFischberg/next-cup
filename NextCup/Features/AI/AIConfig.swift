@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import Synchronization
 
 /// AI provider keys, held in the Keychain for this device only (blueprint §1).
 /// One generic-password item per provider; `DataEraser` clears them on delete all.
@@ -22,16 +23,31 @@ struct KeychainStore: Sendable {
     ]
   }
 
+  /// What the Keychain last answered for each key, for as long as the app runs. The Keychain
+  /// cannot be read while the iPhone is locked, and a recipe asked for on save is often sent
+  /// after the lock: the key read while it was unlocked is used. It also spares views a
+  /// Keychain read on every redraw. Never written anywhere; a failed read is not remembered.
+  private static let known = Mutex<[String: String?]>([:])
+
+  private func slot(_ provider: AIProvider) -> String { "\(service)/\(provider.rawValue)" }
+
+  /// Forgets every remembered key, after the Keychain is emptied behind this type's back.
+  static func forgetAll() { known.withLock { $0.removeAll() } }
+
   func key(for provider: AIProvider) throws -> String? {
+    if let remembered = Self.known.withLock({ $0[slot(provider)] }) { return remembered }
     var request = query(provider)
     request[kSecReturnData] = true
     request[kSecMatchLimit] = kSecMatchLimitOne
     var result: CFTypeRef?
+    let found: String?
     switch SecItemCopyMatching(request as CFDictionary, &result) {
-    case errSecSuccess: return (result as? Data).flatMap { String(data: $0, encoding: .utf8) }
-    case errSecItemNotFound: return nil
+    case errSecSuccess: found = (result as? Data).flatMap { String(data: $0, encoding: .utf8) }
+    case errSecItemNotFound: found = nil
     case let status: throw KeychainError.failed(status)
     }
+    Self.known.withLock { $0[slot(provider)] = .some(found) }
+    return found
   }
 
   /// Apple's on-device model needs no key.
@@ -51,9 +67,11 @@ struct KeychainStore: Sendable {
       status = SecItemAdd(query(provider).merging(attributes) { $1 } as CFDictionary, nil)
     }
     guard status == errSecSuccess else { throw KeychainError.failed(status) }
+    Self.known.withLock { $0[slot(provider)] = .some(trimmed) }
   }
 
   func removeKey(for provider: AIProvider) throws {
+    Self.known.withLock { $0[slot(provider)] = nil }
     let status = SecItemDelete(query(provider) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else {
       throw KeychainError.failed(status)

@@ -36,6 +36,9 @@ enum AppBootstrap {
       if !inMemory, case .failure(let error) = RecipeSnapshotBackfill.run(container.mainContext) {
         return .failure(.init(message: describe(error)))
       }
+      if !inMemory, case .failure(let error) = FavoriteMerge.run(container.mainContext) {
+        return .failure(.init(message: describe(error)))
+      }
       #if DEBUG
         // Screenshots only: a few sample brews in the throwaway in-memory store.
         if inMemory, ProcessInfo.processInfo.arguments.contains("-demoBrews") {
@@ -80,11 +83,17 @@ enum RatingMigration {
     _ context: ModelContext, defaults: UserDefaults = .standard
   ) -> Result<Void, StoreError> {
     guard !defaults.bool(forKey: doneKey) else { return .success(()) }
-    for brew in (try? context.fetch(FetchDescriptor<Brew>())) ?? [] {
-      brew.ratingTenths = brew.ratingTenths.map { $0 * 10 }
-    }
-    for bean in (try? context.fetch(FetchDescriptor<Bean>())) ?? [] {
-      bean.ratingTenths = bean.ratingTenths.map { $0 * 10 }
+    // A failed read must not count as done, or the old ratings would never be converted.
+    do {
+      for brew in try context.fetch(FetchDescriptor<Brew>()) {
+        brew.ratingTenths = brew.ratingTenths.map { $0 * 10 }
+      }
+      for bean in try context.fetch(FetchDescriptor<Bean>()) {
+        bean.ratingTenths = bean.ratingTenths.map { $0 * 10 }
+      }
+    } catch {
+      context.rollback()
+      return .failure(.saveFailed(error.localizedDescription))
     }
     if case .failure(let error) = Store(context: context).save() { return .failure(error) }
     defaults.set(true, forKey: doneKey)
@@ -142,6 +151,10 @@ struct StartupError: Error, Equatable {
       bag.roastLevel = .dark
       bag.status = .inUse
       context.insert(bag)
+      // Its brews are linked to it, so the bean's page lists them.
+      for brew in (try? context.fetch(FetchDescriptor<Brew>())) ?? [] {
+        for part in brew.beans ?? [] where part.beanNameSnapshot == bag.name { part.bean = bag }
+      }
       let arguments = ProcessInfo.processInfo.arguments
       if let index = arguments.firstIndex(of: "-demoOnlyMethod"), index + 1 < arguments.count {
         for method in methods { method.isHidden = method.builtInKey != arguments[index + 1] }

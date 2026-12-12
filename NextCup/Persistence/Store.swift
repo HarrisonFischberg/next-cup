@@ -12,16 +12,10 @@ struct Store {
   let context: ModelContext
 
   /// Returns the row with this `id`, if any.
+  /// Brews and suggestions keep growing, so their `lookup` asks the store for the one row
+  /// instead of loading the table; `upsert` goes through here too.
   func find<T: Identified>(_ type: T.Type, id: UUID) throws -> T? {
-    try context.fetch(FetchDescriptor<T>()).first { $0.id == id }
-  }
-
-  /// Brews are the one table that keeps growing, so this lookup asks the store for
-  /// the one row instead of loading every brew.
-  func find(_ type: Brew.Type, id: UUID) throws -> Brew? {
-    var descriptor = FetchDescriptor<Brew>(predicate: #Predicate { $0.id == id })
-    descriptor.fetchLimit = 1
-    return try context.fetch(descriptor).first
+    try context.fetch(T.lookup(id: id)).first { $0.id == id }
   }
 
   /// Updates the row with this `id`, or inserts a new one. `update` runs in both
@@ -50,6 +44,21 @@ struct Store {
   {
     model[keyPath: flag].toggle()
     model.updatedAt = Date()
+    let result = save()
+    if case .failure = result { context.rollback() }
+    return result
+  }
+
+  /// Stars or unstars a brew together with its recipe: the journal card's one favorite covers
+  /// both. The recipe keeps its star while another starred brew uses it. A failed save puts
+  /// both back.
+  func toggleFavorite(_ brew: Brew) -> Result<Void, StoreError> {
+    brew.isFavorite.toggle()
+    brew.updatedAt = Date()
+    if let recipe = brew.recipe {
+      let starred = (recipe.brews ?? []).contains { $0.isFavorite }
+      if recipe.isFavorite != starred { recipe.isFavorite = starred }
+    }
     let result = save()
     if case .failure = result { context.rollback() }
     return result

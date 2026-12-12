@@ -8,6 +8,30 @@ protocol Identified: PersistentModel {
   var id: UUID { get set }
   var createdAt: Date { get set }
   var updatedAt: Date { get set }
+  /// The fetch that finds the row with `id`. Tables that keep growing ask the store for the
+  /// one row; the rest read their few rows and `Store.find` picks it out. Each model writes
+  /// its own predicate because a generic `#Predicate<T> { $0.id == id }` traps in Release.
+  static func lookup(id: UUID) -> FetchDescriptor<Self>
+}
+
+extension Identified {
+  static func lookup(id: UUID) -> FetchDescriptor<Self> { FetchDescriptor<Self>() }
+}
+
+extension Brew {
+  static func lookup(id: UUID) -> FetchDescriptor<Brew> {
+    var descriptor = FetchDescriptor<Brew>(predicate: #Predicate { $0.id == id })
+    descriptor.fetchLimit = 1
+    return descriptor
+  }
+}
+
+extension Suggestion {
+  static func lookup(id: UUID) -> FetchDescriptor<Suggestion> {
+    var descriptor = FetchDescriptor<Suggestion>(predicate: #Predicate { $0.id == id })
+    descriptor.fetchLimit = 1
+    return descriptor
+  }
 }
 
 @Model
@@ -37,7 +61,8 @@ final class Brew: Identified {
   var targetsJSON: Data?
   /// Unused: drafts live in files (`DraftStore`). Kept so the schema and old archives stay valid.
   var isDraft: Bool = false
-  /// Starred from the journal's long-press menu; shows a star on the card.
+  /// Starred from the journal's long-press menu; shows a star on the card and stars the
+  /// brew's recipe with it.
   var isFavorite: Bool = false
   /// The recipe as it was brewed (`RecipeSnapshot` as JSON), so the journal still names it,
   /// and can save it again, after the recipe is deleted.

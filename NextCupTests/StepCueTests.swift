@@ -26,8 +26,11 @@ import Testing
     #expect(
       all.map(\.title) == [
         // The 10-second stir and the 5-second valve each join the step after them.
-        "Close the valve, then pour to 270 g", "Stir the grounds", "Open the valve",
+        "Close the valve, then pour to 270 g", "Stir for 10 seconds", "Open the valve",
       ])
+    // The stir says what follows it: hands off through the wait, until the valve opens.
+    #expect(all[1].detail == "Then hands off for 1:20 while it steeps.")
+    #expect(all[2].detail == "Then hands off for 1:27 while it drains.")
     #expect(all.map(\.valveOpen) == [false, false, true])
     #expect(all[0].waitTitle == "Hands off. Let it steep")
     #expect(all[0].waitDetail == "You should be at 270 g.")
@@ -74,7 +77,7 @@ import Testing
       ], total: 120, method: "aeropress")
     #expect(
       all.map(\.title) == [
-        "Pour to 100 g, then stir the grounds", "Set the plunger on top",
+        "Pour to 100 g, then stir for 10 seconds", "Set the plunger on top",
         "Press the plunger down slowly",
         "Top up with 100 g of hot water",
       ])
