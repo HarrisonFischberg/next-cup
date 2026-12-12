@@ -546,12 +546,27 @@ final class NextCupUITests: XCTestCase {
     XCTAssertTrue(element(app, "onboarding.beans.barcode").exists)
     XCTAssertTrue(element(app, "onboarding.beans.manual").exists)
     XCTAssertFalse(element(app, "onboarding.next").isEnabled, "nothing to add before a pick")
+    // The keyboard pushes the matches under the field off screen, and the list is lazy, so a
+    // row only exists once it is scrolled into view.
+    func pick(_ coffee: String) {
+      let row = element(app, "onboarding.bean.\(coffee)")
+      // Drag in the page's left edge, clear of the field and the rows.
+      let page = app.scrollViews.containing(.any, identifier: "onboarding.beans.search").firstMatch
+      for _ in 0..<4 where !(row.exists && row.isHittable) {
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.9))
+          .press(
+            forDuration: 0.05,
+            thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.3)),
+            withVelocity: .slow, thenHoldForDuration: 0.2)
+      }
+      row.tap()
+    }
     search.tap()
     search.typeText("hair bender")
-    element(app, "onboarding.bean.Hair Bender").tap()
+    pick("Hair Bender")
     search.tap()
     search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 11) + "monarch")
-    element(app, "onboarding.bean.Monarch").tap()
+    pick("Monarch")
     let folderURL = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("ralph/screenshots")
@@ -648,7 +663,7 @@ final class NextCupUITests: XCTestCase {
     for name in [
       "Flat-bed dripper", "Switchable immersion dripper", "Press pot", "Inverted press",
       "Espresso", "Iced pour over", "Cold brew", "Moka pot", "AeroPress", "Chemex",
-      "Drip machine",
+      "Drip machine", "Nespresso",
     ] {
       app.buttons[name].tap()
     }

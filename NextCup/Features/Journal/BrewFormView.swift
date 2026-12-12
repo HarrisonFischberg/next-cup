@@ -786,7 +786,7 @@ struct BrewFormView: View {
   private func photoRow(_ model: BrewFormModel) -> some View {
     VStack(alignment: .leading, spacing: DS.Space.sm) {
       Text("PHOTO").font(DS.Font.label).foregroundStyle(DS.ink2)
-      if let data = model.draft.photo, let image = UIImage(data: data) {
+      if let data = model.draft.photo, let image = DecodedPhoto.image(data) {
         Image(uiImage: image).resizable().scaledToFit()
           .frame(maxWidth: .infinity, maxHeight: 220)
           .overlay(Rectangle().strokeBorder(DS.line, lineWidth: DS.rule))

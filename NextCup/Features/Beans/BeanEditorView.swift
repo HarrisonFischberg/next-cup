@@ -462,7 +462,7 @@ struct BeanEditorView: View {
         .lineLimit(1...4).focused($focused)
         .frame(minHeight: DS.Size.control)
         .accessibilityIdentifier("beans.editor.notes")
-      if let data = fields.photo, let image = UIImage(data: data) {
+      if let data = fields.photo, let image = DecodedPhoto.image(data) {
         Image(uiImage: image).resizable().scaledToFit()
           .frame(maxWidth: .infinity, maxHeight: 160)
           .accessibilityLabel("Photo of the bag")

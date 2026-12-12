@@ -130,11 +130,17 @@ enum RecipeSnapshotBackfill {
     _ context: ModelContext, defaults: UserDefaults = .standard
   ) -> Result<Void, StoreError> {
     guard !defaults.bool(forKey: doneKey) else { return .success(()) }
-    let recipes = (try? context.fetch(FetchDescriptor<Recipe>())) ?? []
-    for brew in (try? context.fetch(FetchDescriptor<Brew>())) ?? []
-    where brew.recipeSnapshotJSON == nil {
-      if brew.recipe == nil, let match = match(brew, in: recipes) { brew.recipe = match }
-      brew.snapshotRecipe()
+    // A failed read must not count as done, or older brews would never get their recipe line.
+    do {
+      let recipes = try context.fetch(FetchDescriptor<Recipe>())
+      for brew in try context.fetch(FetchDescriptor<Brew>())
+      where brew.recipeSnapshotJSON == nil {
+        if brew.recipe == nil, let match = match(brew, in: recipes) { brew.recipe = match }
+        brew.snapshotRecipe()
+      }
+    } catch {
+      context.rollback()
+      return .failure(.saveFailed(error.localizedDescription))
     }
     if case .failure(let error) = Store(context: context).save() { return .failure(error) }
     defaults.set(true, forKey: doneKey)
@@ -169,8 +175,12 @@ enum FavoriteMerge {
     _ context: ModelContext, defaults: UserDefaults = .standard
   ) -> Result<Void, StoreError> {
     guard !defaults.bool(forKey: doneKey) else { return .success(()) }
-    for brew in (try? context.fetch(FetchDescriptor<Brew>())) ?? [] where brew.isFavorite {
-      brew.recipe?.isFavorite = true
+    // Only starred brews are read. A failed read must not count as done.
+    do {
+      let starred = FetchDescriptor<Brew>(predicate: #Predicate { $0.isFavorite })
+      for brew in try context.fetch(starred) { brew.recipe?.isFavorite = true }
+    } catch {
+      return .failure(.saveFailed(error.localizedDescription))
     }
     if case .failure(let error) = Store(context: context).save() { return .failure(error) }
     defaults.set(true, forKey: doneKey)
