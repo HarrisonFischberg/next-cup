@@ -169,8 +169,8 @@ extension DataArchive {
     container.mainContext.insert(bean)
     try container.mainContext.save()
     let backups = BackupStore(directory: directory)
-    let url = try #require(
-      try backups.backUp { try DataExporter.encode(DataExporter.archive(in: container.mainContext)) })
+    let archive = try DataExporter.archive(in: container.mainContext)
+    let url = try #require(try backups.backUp { try DataExporter.encode(archive) })
     #expect(try BackupStore.archive(at: url).beans.first?.photo == Data([9, 8, 7]))
   }
 
@@ -206,8 +206,8 @@ extension DataArchive {
 
   @Test func aPhotoIsDecodedOnceAndABadFileIsNotAPhoto() throws {
     let renderer = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8))
-    let jpeg = try #require(renderer.image { $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
-      .jpegData(compressionQuality: 0.8))
+    let square = renderer.image { $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+    let jpeg = try #require(square.jpegData(compressionQuality: 0.8))
     let first = try #require(DecodedPhoto.image(jpeg))
     #expect(DecodedPhoto.image(Data(jpeg)) === first)
     #expect(first.size == UIImage(data: jpeg)?.size)
