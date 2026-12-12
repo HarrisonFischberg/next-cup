@@ -100,13 +100,10 @@ public protocol Transport: Sendable {
 public struct URLSessionTransport: Transport {
   public init() {}
 
-  /// Reads the answer as it arrives. A streamed answer keeps sending bytes while the model
-  /// works, so the request's timeout only fires when the provider goes quiet, not because a
-  /// long answer took a while.
+  /// The request's timeout counts quiet time, not total time, and a streamed answer keeps
+  /// sending bytes while the model works, so a long answer no longer runs out the clock.
   public func send(_ request: URLRequest) async throws -> HTTPResult {
-    let (bytes, response) = try await URLSession.shared.bytes(for: request)
-    var data = Data()
-    for try await byte in bytes { data.append(byte) }
+    let (data, response) = try await URLSession.shared.data(for: request)
     let http = response as? HTTPURLResponse
     return HTTPResult(
       status: http?.statusCode ?? 0, body: data,
@@ -122,7 +119,9 @@ enum StreamedAnswer {
     guard let text = String(data: body, encoding: .utf8) else { return body }
     let start = text.drop { $0.isWhitespace }
     guard start.hasPrefix("event:") || start.hasPrefix("data:") else { return body }
-    let events: [[String: Any]] = text.split(whereSeparator: \.isNewline).compactMap { line in
+    // Only the line ends a stream uses: a line separator inside an answer is not one.
+    let lines = text.split { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }
+    let events: [[String: Any]] = lines.compactMap { line in
       guard line.hasPrefix("data:") else { return nil }
       let json = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
       return (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
@@ -189,13 +188,13 @@ enum StreamedAnswer {
 }
 
 /// One AI call: refused before any I/O without disclosure and key, retried with
-/// backoff on 429 and 5xx (max 3 attempts, waiting as long as the provider asks, up to
-/// `longestWait`), never after a timeout or a dropped connection, and only ever returns
-/// schema-valid JSON. Answers are streamed, so a long one does not time out half way.
+/// backoff on 429 and 5xx (max 3 attempts, waiting as long as the provider asks, or giving
+/// up at once if that is more than `longestWait`), never after a timeout or a dropped
+/// connection, and only ever returns schema-valid JSON. Answers are streamed, so a long one does not time out half way.
 public struct AIClient: Sendable {
   public static let maxAttempts = 3
-  /// The most a `retry-after` is honoured for; a provider asking for longer is busy enough
-  /// that the person should hear about it instead.
+  /// The most a `retry-after` is waited out; a provider asking for longer is busy enough
+  /// that the person hears about it at once instead.
   public static let longestWait: Duration = .seconds(30)
 
   let transport: any Transport
@@ -287,7 +286,11 @@ public struct AIClient: Sendable {
       case 401: throw AIError.keyRejected
       case 429, 500...599:
         if attempt == Self.maxAttempts { throw AIError.unavailable(result.status) }
-        try await pause(attempt, asked: result.retryAfter)
+        let asked = result.retryAfter.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        if let asked, asked > Self.longestWait / .seconds(1) {
+          throw AIError.unavailable(result.status)
+        }
+        try await pause(attempt, asked: asked.map { .seconds($0) })
       default: throw AIError.http(result.status)
       }
     }
@@ -338,9 +341,8 @@ public struct AIClient: Sendable {
     }.sorted(by: >)
   }
 
-  private func pause(_ attempt: Int, asked: Double? = nil) async throws {
-    var wait = backoff * (1 << (attempt - 1))
-    if let asked, asked > 0 { wait = min(max(wait, .seconds(asked)), Self.longestWait) }
+  private func pause(_ attempt: Int, asked: Duration? = nil) async throws {
+    let wait = max(backoff * (1 << (attempt - 1)), asked ?? .zero)
     do { try await sleep(wait) } catch { throw AIError.cancelled }
   }
 

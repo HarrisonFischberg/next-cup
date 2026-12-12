@@ -535,7 +535,7 @@ struct AIClientStreamingTests {
     #expect(await stub.requests.count == 1)
   }
 
-  @Test(arguments: [(7.0, Duration.seconds(7)), (0.2, .seconds(1)), (600, AIClient.longestWait)])
+  @Test(arguments: [(7.0, Duration.seconds(7)), (0.2, .seconds(1)), (.nan, .seconds(1))])
   func theProvidersRetryAfterIsHonoured(asked: Double, waited: Duration) async throws {
     let waits = Waits()
     let busy = Result<HTTPResult, Error>.success(
@@ -543,6 +543,34 @@ struct AIClientStreamingTests {
     let stub = StubTransport([busy, ok(anthropicStream)])
     _ = try await client(stub, waits: waits).send(payload(), provider: .anthropic, model: "m")
     #expect(await waits.values == [waited])
+  }
+
+  @Test(arguments: [31.0, 600, 1e300])
+  func aProviderAskingForALongWaitIsReportedAtOnce(asked: Double) async {
+    let waits = Waits()
+    let busy = Result<HTTPResult, Error>.success(
+      HTTPResult(status: 429, body: Data(), retryAfter: asked))
+    let stub = StubTransport([busy, ok(anthropicStream)])
+    await #expect(throws: AIError.unavailable(429)) {
+      try await client(stub, waits: waits).send(payload(), provider: .anthropic, model: "m")
+    }
+    #expect(await waits.values.isEmpty)
+    #expect(await stub.requests.count == 1)
+  }
+
+  @Test func aLineSeparatorInsideAnAnswerDoesNotCutItsEvent() async throws {
+    let stream = """
+      data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+      data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"One.\u{2028}Two."}}
+
+      data: {"type":"message_stop"}
+
+      """
+    let stub = StubTransport([ok(stream)])
+    let research = try await client(stub).research(
+      "q", system: "s", provider: .anthropic, model: "m")
+    #expect(research.notes == "One.\u{2028}Two.")
   }
 }
 
