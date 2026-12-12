@@ -117,7 +117,7 @@ struct BrewStepsCard: View {
 }
 
 /// The AI's sparkle on a filled button: the look's accent where that reads on the fill
-/// (orange on Sunday Studio's white), else the button's own label colour.
+/// (orange on Sunday Studio's white button in the dark), else the button's own label colour.
 struct AISpark: View {
   @Environment(\.colorScheme) private var scheme
 

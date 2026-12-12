@@ -712,9 +712,10 @@ private struct RecipeDetailContent: View {
   private func useRevision(_ review: RecipeReviewAI.Review) {
     let service = RecipeEditorService(store: Store(context: context))
     var draft = review.draft
-    draft.tuningNote = RecipeReviewAI.note(
-      draft.tuningNote, grind: review.grind, grinder: grinder?.name)
-    let before = editsInPlace ? service.draft(from: recipe, asCopy: false) : nil
+    // In place only when the steps shown were the recipe's own: a batch tuning or a fit to
+    // the brewer is for this brew, and must not be written into the recipe unseen.
+    let inPlace = editsInPlace && tuning == nil && fitted == nil
+    let before = inPlace ? service.draft(from: recipe, asCopy: false) : nil
     draft.sourceID = before?.sourceID
     if before == nil { draft.name = RecipeReviewAI.revisedName(recipe.name) }
     switch service.save(draft) {

@@ -52,6 +52,7 @@ struct StepChange: Identifiable, Equatable {
     if waterChanged, let old = before?.targetCumulativeWaterG {
       parts.append("was \(RecipeFormat.weight(old, units))")
     }
+    if textChanged, let after { parts.append("now reads: \(after.instruction)") }
     return parts.joined(separator: ", ")
   }
 }
@@ -92,6 +93,17 @@ enum StepsDiff {
     return rows
   }
 
+  /// What a recipe brews, without the ids its steps get each time it is read: two drafts
+  /// of the same recipe have the same key.
+  static func key(_ draft: RecipeDraft) -> String {
+    let numbers = "\(draft.doseG)|\(draft.waterG)|\(draft.tempC ?? 0)|\(draft.totalTimeS ?? 0)"
+    return draft.steps.reduce(into: numbers) { key, step in
+      key +=
+        "|\(step.kind.rawValue),\(step.startOffsetS),"
+        + "\(step.targetCumulativeWaterG ?? 0),\(step.instruction)"
+    }
+  }
+
   /// The recipe's own numbers that differ, as "Total time 3:30 to 4:00".
   static func figures(from before: RecipeDraft, to after: RecipeDraft, units: UnitPreferences)
     -> [String]
@@ -129,8 +141,10 @@ struct StepChangeColumns: View {
       .accessibilityHidden(true)
       ForEach(changes) { change in
         GridRow {
-          cell(change.before, lit: false, badge: nil)
-          cell(change.after, lit: change.status != .same, badge: change.badge)
+          cell(change.before, lit: false, badge: nil, words: change.textChanged)
+          cell(
+            change.after, lit: change.status != .same, badge: change.badge,
+            words: change.textChanged)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(change.spoken(units))
@@ -139,7 +153,10 @@ struct StepChangeColumns: View {
     }
   }
 
-  @ViewBuilder private func cell(_ step: RecipeStepDraft?, lit: Bool, badge: String?) -> some View {
+  /// `words` adds the instruction, for a step whose wording is what changed.
+  @ViewBuilder private func cell(
+    _ step: RecipeStepDraft?, lit: Bool, badge: String?, words: Bool
+  ) -> some View {
     let shape = RoundedRectangle(cornerRadius: DS.radius * 0.6, style: .continuous)
     VStack(alignment: .leading, spacing: 2) {
       if let step {
@@ -154,6 +171,10 @@ struct StepChangeColumns: View {
         }
         Text(RecipeFormat.title(step.kind)).font(.subheadline.weight(.semibold))
           .foregroundStyle(lit ? DS.ink : DS.ink2)
+        if words, !step.instruction.isEmpty {
+          Text(step.instruction).font(.footnote).foregroundStyle(DS.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+        }
         if lit, let badge {
           Text(badge).font(.caption2.weight(.bold)).foregroundStyle(DS.accent)
         }

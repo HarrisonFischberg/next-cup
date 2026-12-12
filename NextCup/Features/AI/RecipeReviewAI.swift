@@ -112,7 +112,8 @@ enum RecipeReviewAI {
     step changed, so its words match the new time or amount. changes lists each thing you \
     changed, as what (a few words with the old and the new value, for example "Steep 1:20 \
     to 1:50") and why (one sentence), and nothing you left alone. Keep the recipe's name.
-    """ + "\n" + format + "\nHere summary is one sentence on what is different from their recipe."
+    """ + "\n" + format
+    + "\nHere summary is one sentence on what is different from their recipe, and grind is empty."
 
   /// The web search before Create with AI, run only with a keyed provider.
   static let researchSystem = """
@@ -284,7 +285,8 @@ enum RecipeReviewAI {
     return isAvailable || DirectAI.pendingDisclosure != nil
   }
 
-  /// The steps about to be brewed, changed only where `critique` says they are off. The dose,
+  /// The steps about to be brewed, changed only where `critique` says they are off. The
+  /// answer's grind is not used: the recipe's own grind is not sent, so it stays. The dose,
   /// water and temperature may move only a little (`Sanity.smallSteps`), and the brewer's
   /// size holds as for every other recipe answer.
   static func revise(

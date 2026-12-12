@@ -93,6 +93,25 @@ struct StepsReviseTests {
     #expect(review.changes.first?.what == "Steep 1:20 to 1:50")
   }
 
+  /// Steps get new ids each time a recipe is read, so the drafts differ but brew the same.
+  @Test func theSameRecipeReadTwiceHasTheSameKey() {
+    let first = base()
+    let second = base()
+    #expect(first != second)
+    #expect(StepsDiff.key(first) == StepsDiff.key(second))
+    var longer = base()
+    longer.steps[4].startOffsetS = 150
+    #expect(StepsDiff.key(first) != StepsDiff.key(longer))
+  }
+
+  @Test func aRewordedStepSaysItsNewWords() {
+    var after = base()
+    after.steps[3].instruction = "Let it steep for two minutes."
+    let rows = StepsDiff.changes(from: base().steps, to: after.steps)
+    #expect(rows[3].status == .changed && rows[3].textChanged)
+    #expect(rows[3].spoken(UnitPreferences()).contains("now reads: Let it steep for two minutes."))
+  }
+
   @Test func aRevisedCopyIsNamedOnce() {
     #expect(RecipeReviewAI.revisedName("Steep then release") == "Steep then release (AI edit)")
     #expect(

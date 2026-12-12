@@ -17,6 +17,8 @@ struct StepsAIEditor: View {
   @State private var text = ""
   @State private var working = false
   @State private var job: Task<Void, Never>?
+  /// The request whose answer is still wanted; a closed sheet wants none.
+  @State private var asked: UUID?
   @State private var review: RecipeReviewAI.Review?
   @State private var error: String?
   @State private var composing = false
@@ -45,8 +47,12 @@ struct StepsAIEditor: View {
       rows: rows, totalS: totalS, units: units, onEdit: onEdit, banner: AnyView(entry)
     )
     // A new dose or brewer size makes new steps; an answer about the old ones is stale.
-    .onChange(of: draft) { review = nil }
-    .sheet(isPresented: $composing) { gates(sheet).onDisappear { job?.cancel() } }
+    .onChange(of: StepsDiff.key(draft)) { review = nil }
+    .sheet(isPresented: $composing) {
+      gates(sheet).onDisappear {
+        if !composing { close() }
+      }
+    }
   }
 
   // MARK: On the card
@@ -236,6 +242,8 @@ struct StepsAIEditor: View {
 
   private func close() {
     job?.cancel()
+    asked = nil
+    working = false
     typing = false
     composing = false
   }
@@ -268,13 +276,15 @@ struct StepsAIEditor: View {
       return
     }
     let base = draft
+    let id = UUID()
+    asked = id
     working = true
     job = Task {
-      defer { working = false }
+      defer { if asked == id { working = false } }
       do {
         let answer = try await RecipeReviewAI.revise(
           base, method: method, critique: critique, grinder: grinderName)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, asked == id else { return }
         let same =
           StepsDiff.changes(from: base.steps, to: answer.draft.steps)
           .allSatisfy { $0.status == .same }
@@ -287,7 +297,7 @@ struct StepsAIEditor: View {
           Feedback.success()
         }
       } catch {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, asked == id else { return }
         self.error =
           "The AI could not change the steps in a way that adds up. Your steps are unchanged."
         Feedback.error()

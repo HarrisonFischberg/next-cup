@@ -67,7 +67,6 @@ final class StepsAIEditUITests: XCTestCase {
         ).firstMatch.waitForExistence(timeout: 5))
       try shot("4-saved")
       // The saved recipe is the user's own, so the next fix changes it in place, with Undo.
-      let time = element("recipe.time")
       XCTAssertTrue(total("4:00").waitForExistence(timeout: 5))
       bring(element("recipe.steps.change"), above: 0.45)
       element("recipe.steps.ai").tap()
