@@ -48,7 +48,8 @@ struct StepCue: Equatable {
     var valveOpen = true
     // A bloom stays a bloom (through a stir or swirl) until the next pour.
     var blooming = false
-    return plan.displayGroups.map { group in
+    let groups = plan.displayGroups
+    var cues = groups.map { group in
       let steps = group.map { plan.steps[$0] }
       var commands: [String] = []
       var doS: Double? = 0
@@ -114,6 +115,24 @@ struct StepCue: Equatable {
         waitTitle: waitTitle, waitDetail: shouldBe,
         valveOpen: hasValve ? valveOpen : nil)
     }
+    // A short job with nothing to weigh (a stir, a swirl, the valve) says what follows it,
+    // so nobody keeps stirring until the next step: the hands-off time runs to the next
+    // step that gives an order.
+    for index in cues.indices {
+      let cue = cues[index]
+      guard cue.detail == nil, let doS = cue.doS, doS > 0 else { continue }
+      let start = Double(plan.steps[groups[index][0]].startOffsetS)
+      let next = cues.indices.first { $0 > index && cues[$0].title != cues[$0].waitTitle }
+      let end = Double(next.map { plan.steps[groups[$0][0]].startOffsetS } ?? plan.totalDurationS)
+      let rest = Int(end - start - doS)
+      guard rest >= 5 else { continue }
+      let time = rest < 60 ? "\(rest) seconds" : RecipeFormat.clock(rest)
+      let doing =
+        ["bloom": " while it blooms", "drain": " while it drains", "steep": " while it steeps"]
+        .first { cue.waitTitle.hasSuffix($0.key) }?.value ?? ""
+      cues[index].detail = "Then hands off for \(time)\(doing)."
+    }
+    return cues
   }
 
   /// The step as an order for this brewer, lower case so steps that start together join
@@ -147,7 +166,7 @@ struct StepCue: Equatable {
     case (.closeValve, _): return Phrase(command: "close the valve", doS: 3)
     case (.openValve, _):
       return Phrase(command: "open the valve", doS: 3, after: "Hands off. Let it drain")
-    case (.stir, _): return Phrase(command: "stir the grounds", doS: 10)
+    case (.stir, _): return Phrase(command: "stir for 10 seconds", doS: 10)
     case (.swirl, "iced-pour-over"):
       return Phrase(command: "swirl the carafe to melt the ice", doS: nil)
     case (.swirl, _): return Phrase(command: "swirl the brewer gently", doS: 5)

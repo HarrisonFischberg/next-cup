@@ -362,6 +362,9 @@ struct RecipeLibraryView: View {
               systemImage: recipe.builtInKey == nil
                 ? "plus.square.on.square" : "slider.horizontal.3"
             ) { editor = .copy(recipe.id) }
+            ShareLink(item: recipe.shareText(units)) {
+              Label("Share", systemImage: "square.and.arrow.up")
+            }
             if recipe.builtInKey == nil {
               Button("Delete", systemImage: "trash", role: .destructive) { delete(recipe) }
                 .accessibilityIdentifier("recipe.delete")

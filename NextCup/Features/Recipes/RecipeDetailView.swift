@@ -208,6 +208,9 @@ private struct RecipeDetailContent: View {
             recipe.builtInKey == nil ? "Duplicate" : "Customize",
             systemImage: recipe.builtInKey == nil ? "plus.square.on.square" : "slider.horizontal.3"
           ) { editor = .copy(recipe.id) }
+          ShareLink(item: recipe.shareText(units)) {
+            Label("Share", systemImage: "square.and.arrow.up")
+          }
         } label: {
           Label("Recipe actions", systemImage: "ellipsis.circle")
         }
