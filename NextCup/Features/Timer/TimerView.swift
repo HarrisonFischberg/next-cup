@@ -683,6 +683,10 @@ struct TimerView: View {
       if session.outcome != nil, !logged {
         SteelButton(title: "Rate while sippin’", kind: .secondary, action: rateNow)
           .accessibilityIdentifier("timer.rateNow")
+        Button("Skip rating", action: skipRating)
+          .font(.body.weight(.semibold)).foregroundStyle(fg)
+          .frame(maxWidth: .infinity, minHeight: DS.Size.minTap)
+          .accessibilityIdentifier("timer.skipRating")
       }
       if running {
         let layout =
@@ -736,6 +740,20 @@ struct TimerView: View {
   }
 
   private func rateNow() { seed = finishedSeed }
+
+  /// Saves the brew to the Journal as it stands, with no rating and nothing left
+  /// unsaved. Recipe, bean, grinder and amounts come from the same seed the form uses.
+  private func skipRating() {
+    guard let seed = finishedSeed else { return }
+    let draftStore = BrewFormView.draft(for: seed) ?? .newBrew()
+    let model = BrewFormModel(seed: seed, store: Store(context: context), draftStore: draftStore)
+    guard model.save() else {
+      laterError = "This brew could not be saved. Rate it now to keep it."
+      return
+    }
+    logged = true
+    router?.showJournal()
+  }
 
   /// Saves the brew as an unsaved brew in the Journal, the same draft the form
   /// would write, so rating it later opens with the time and amounts in place.
