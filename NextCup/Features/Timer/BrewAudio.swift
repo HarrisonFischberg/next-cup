@@ -154,6 +154,12 @@ final class BrewAudio: NSObject, AVAudioPlayerDelegate {
     else { return }
     if music == nil {
       playlist = Self.tracks.shuffled()
+      #if DEBUG
+        // A held clock is a screenshot run: the same song every time.
+        if HeldTimerClock.holdAt != nil {
+          playlist = Self.tracks.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
+      #endif
       load(at: 0, fadeIn: true)
     }
     music?.play()

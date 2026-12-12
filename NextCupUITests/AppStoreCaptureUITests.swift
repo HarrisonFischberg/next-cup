@@ -16,9 +16,62 @@ final class AppStoreCaptureUITests: XCTestCase {
     app.descendants(matching: .any)[id].firstMatch
   }
 
-  private func shoot(_ name: String) throws {
-    sleep(1)
-    try app.screenshot().pngRepresentation.write(to: folder.appendingPathComponent("\(name).png"))
+  /// Takes the shot only once the screen has stopped moving: three frames half a second
+  /// apart must match, so no transition, cross-fade or rolling digit is ever caught half way.
+  /// `moving` is the share of pixels allowed to differ, for a screen with a looping animation.
+  private func shoot(_ name: String, moving: Double = 0.001) throws {
+    var last = app.screenshot()
+    var moved: [Double] = []
+    for _ in 0..<20 {
+      Thread.sleep(forTimeInterval: 0.5)
+      let next = app.screenshot()
+      moved.append(Self.changed(from: last.image, to: next.image))
+      if moved.suffix(2).count == 2, moved.suffix(2).allSatisfy({ $0 < moving }) {
+        try next.pngRepresentation.write(to: folder.appendingPathComponent("\(name).png"))
+        return
+      }
+      last = next
+    }
+    XCTFail("\(name): the screen never settled, so no screenshot was taken (\(moved))")
+  }
+
+  /// The share of pixels that differ between two frames. A still screen scores 0; a transition scores far over the limit.
+  private static func changed(from a: UIImage, to b: UIImage) -> Double {
+    guard let a = pixels(a), let b = pixels(b), a.count == b.count, !a.isEmpty else { return 1 }
+    var different = 0
+    for i in stride(from: 0, to: a.count, by: 4)
+    where abs(Int(a[i]) - Int(b[i])) + abs(Int(a[i + 1]) - Int(b[i + 1]))
+      + abs(Int(a[i + 2]) - Int(b[i + 2])) > 12
+    {
+      different += 1
+    }
+    return Double(different) / Double(a.count / 4)
+  }
+
+  private static func pixels(_ image: UIImage) -> [UInt8]? {
+    guard let cg = image.cgImage else { return nil }
+    var bytes = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+    let drawn = bytes.withUnsafeMutableBytes { buffer in
+      CGContext(
+        data: buffer.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8,
+        bytesPerRow: cg.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      ).map { $0.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height)) } != nil
+    }
+    return drawn ? bytes : nil
+  }
+
+  /// Scrolls just far enough that `element` sits whole above the pinned `bar`, so the
+  /// bar never cuts a line of text in half.
+  private func lift(_ element: XCUIElement, above bar: XCUIElement, by margin: CGFloat = 16) {
+    guard element.exists, bar.exists else { return }
+    let hidden = element.frame.maxY + margin - bar.frame.minY
+    guard hidden > 0 else { return }
+    let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    // The first few points of a drag only arm the scroll.
+    from.press(
+      forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -hidden - 10)),
+      withVelocity: .slow, thenHoldForDuration: 0.3)
   }
 
   private func launch(_ extra: [String] = [], dark: Bool = false) throws {
@@ -59,7 +112,9 @@ final class AppStoreCaptureUITests: XCTestCase {
   }
 
   func testStartBrewAndTimer() throws {
-    try launch(["-demoBeans", "-brewMusic", "-timerSpeed", "3"], dark: true)
+    // The clock is held at 0:55, the middle of the second pour, so the shot is the same
+    // every run and never lands on a step change.
+    try launch(["-demoBeans", "-brewMusic", "-timerHoldAt", "55"], dark: true)
     app.tabBars.buttons["Brew"].tap()
     element("brew.method.Cone dripper").tap()
     let recipe = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Balanced cone'"))
@@ -67,12 +122,17 @@ final class AppStoreCaptureUITests: XCTestCase {
     XCTAssertTrue(recipe.waitForExistence(timeout: 5))
     recipe.tap()
     XCTAssertTrue(app.buttons["Start brew"].waitForExistence(timeout: 5))
+    lift(element("recipe.steps.ai"), above: app.buttons["Start brew"])
     try shoot("03-start-brew")
     app.buttons["Start brew"].tap()
-    XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 5))
-    app.buttons["Start"].tap()
-    Thread.sleep(forTimeInterval: 5.0 / 3)
-    try shoot("04-timer")
+    // The held clock starts the brew by itself.
+    XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+    XCTAssertEqual(element("timer.status").label, "Step 2 of 4")
+    XCTAssertTrue(app.staticTexts["Pour to 150 g"].exists)
+    XCTAssertTrue(app.staticTexts["Pour now"].exists)
+    // The steam over the cup and the music bar's equalizer never stop; they move under
+    // 0.2% of the screen, where a step change moves several percent.
+    try shoot("04-timer", moving: 0.004)
   }
 
   func testTaste() throws {
