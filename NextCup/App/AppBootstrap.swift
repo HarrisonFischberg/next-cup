@@ -83,11 +83,17 @@ enum RatingMigration {
     _ context: ModelContext, defaults: UserDefaults = .standard
   ) -> Result<Void, StoreError> {
     guard !defaults.bool(forKey: doneKey) else { return .success(()) }
-    for brew in (try? context.fetch(FetchDescriptor<Brew>())) ?? [] {
-      brew.ratingTenths = brew.ratingTenths.map { $0 * 10 }
-    }
-    for bean in (try? context.fetch(FetchDescriptor<Bean>())) ?? [] {
-      bean.ratingTenths = bean.ratingTenths.map { $0 * 10 }
+    // A failed read must not count as done, or the old ratings would never be converted.
+    do {
+      for brew in try context.fetch(FetchDescriptor<Brew>()) {
+        brew.ratingTenths = brew.ratingTenths.map { $0 * 10 }
+      }
+      for bean in try context.fetch(FetchDescriptor<Bean>()) {
+        bean.ratingTenths = bean.ratingTenths.map { $0 * 10 }
+      }
+    } catch {
+      context.rollback()
+      return .failure(.saveFailed(error.localizedDescription))
     }
     if case .failure(let error) = Store(context: context).save() { return .failure(error) }
     defaults.set(true, forKey: doneKey)

@@ -8,6 +8,30 @@ protocol Identified: PersistentModel {
   var id: UUID { get set }
   var createdAt: Date { get set }
   var updatedAt: Date { get set }
+  /// The fetch that finds the row with `id`. Tables that keep growing ask the store for the
+  /// one row; the rest read their few rows and `Store.find` picks it out. Each model writes
+  /// its own predicate because a generic `#Predicate<T> { $0.id == id }` traps in Release.
+  static func lookup(id: UUID) -> FetchDescriptor<Self>
+}
+
+extension Identified {
+  static func lookup(id: UUID) -> FetchDescriptor<Self> { FetchDescriptor<Self>() }
+}
+
+extension Brew {
+  static func lookup(id: UUID) -> FetchDescriptor<Brew> {
+    var descriptor = FetchDescriptor<Brew>(predicate: #Predicate { $0.id == id })
+    descriptor.fetchLimit = 1
+    return descriptor
+  }
+}
+
+extension Suggestion {
+  static func lookup(id: UUID) -> FetchDescriptor<Suggestion> {
+    var descriptor = FetchDescriptor<Suggestion>(predicate: #Predicate { $0.id == id })
+    descriptor.fetchLimit = 1
+    return descriptor
+  }
 }
 
 @Model

@@ -304,6 +304,9 @@ struct BeanRecord: ArchiveRecord {
   /// Version 1 archives: half points out of 5, read once on import.
   var ratingHalfSteps: Int?
   var photo: Data?
+  /// Daily backups only: the photo is kept once as a file named by this hash, not in the
+  /// backup itself. Absent everywhere else, so exports still carry their photos.
+  var photoRef: String?
   var roasterID: UUID?
   var title: String { name }
 
@@ -353,6 +356,9 @@ struct BrewRecord: ArchiveRecord {
   var alsoTasted: [String]?
   var notes: String
   var photo: Data?
+  /// Daily backups only: the photo is kept once as a file named by this hash, not in the
+  /// backup itself. Absent everywhere else, so exports still carry their photos.
+  var photoRef: String?
   var targetsJSON: Data?
   var isDraft: Bool
   /// Optional so archives from before favorites still read.

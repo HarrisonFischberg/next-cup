@@ -37,7 +37,14 @@ final class NextCupAIUITests: XCTestCase {
     app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'journal.row.'")).firstMatch
   }
 
-  private var nextCupHeader: XCUIElement { app.staticTexts["RECIPE TO TRY FOR YOUR NEXT CUP"] }
+  /// The Brew tab's Next Cup section is always there; its placeholder stands in until a Next Cup
+  /// recipe is saved, so the placeholder going away is the card arriving.
+  private var nextCupHeader: XCUIElement {
+    app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Recipes for your Next Cup"))
+      .firstMatch
+  }
+
+  private var noNextCup: XCUIElement { element("recipes.nextCup.empty") }
 
   /// The sheet works, reports, and Save Next Cup lands on the Brew tab with the card on screen,
   /// which opens the recipe with its changes.
@@ -48,6 +55,7 @@ final class NextCupAIUITests: XCTestCase {
     shoot("result")
     element("nextcup.save").tap()
     XCTAssertTrue(nextCupHeader.waitForExistence(timeout: 5))
+    XCTAssertTrue(noNextCup.waitForNonExistence(timeout: 5), "the Next Cup card is listed")
     XCTAssertTrue(nextCupHeader.isHittable, "scrolled to the card")
     shoot("brew-tab")
     app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Next Cup'")).firstMatch.tap()
@@ -77,6 +85,7 @@ final class NextCupAIUITests: XCTestCase {
     XCTAssertTrue(firstRow.waitForExistence(timeout: 5))
     app.tabBars.buttons["Brew"].tap()
     XCTAssertTrue(nextCupHeader.waitForExistence(timeout: 15))
+    XCTAssertTrue(noNextCup.waitForNonExistence(timeout: 15), "the Next Cup card is listed")
     XCTAssertFalse(element("nextcup.sheet").exists)
     shoot("saved-on-save")
   }
@@ -113,7 +122,7 @@ final class NextCupAIUITests: XCTestCase {
     element("nextcup.close").tap()
     app.tabBars.buttons["Brew"].tap()
     XCTAssertTrue(element("recipes.add").waitForExistence(timeout: 5))
-    XCTAssertFalse(nextCupHeader.exists, "discarded, so no card")
+    XCTAssertTrue(noNextCup.exists, "discarded, so no card")
     app.tabBars.buttons["Journal"].tap()
 
     XCTAssertTrue(ask.waitForExistence(timeout: 5))

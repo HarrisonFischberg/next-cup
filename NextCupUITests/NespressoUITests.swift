@@ -25,9 +25,18 @@ final class NespressoUITests: XCTestCase {
         to: folder.appendingPathComponent("\(prefix)\(name).png"))
     }
     func scrollToEndOfMethods() {
+      // The methods row sits below the Next Cup section; bring it on screen first.
+      let first = element("brew.method.Cone dripper")
+      for _ in 0..<6 where first.frame.maxY > app.frame.maxY - 150 {
+        app.swipeUp(velocity: .slow)
+      }
+      // Swipe on the row itself: the page around it is a scroll view too.
+      let row = app.coordinate(withNormalizedOffset: .zero)
       for _ in 0..<8 {
-        app.scrollViews.containing(.any, identifier: "brew.method.Cone dripper").firstMatch
-          .swipeLeft()
+        row.withOffset(CGVector(dx: app.frame.width * 0.8, dy: first.frame.midY))
+          .press(
+            forDuration: 0.05,
+            thenDragTo: row.withOffset(CGVector(dx: app.frame.width * 0.2, dy: first.frame.midY)))
       }
     }
 

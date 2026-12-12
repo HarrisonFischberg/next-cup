@@ -82,10 +82,13 @@ public enum AIError: Error, Equatable, LocalizedError, Sendable {
 public struct HTTPResult: Sendable {
   public let status: Int
   public let body: Data
+  /// Seconds the provider asked to wait before trying again (`retry-after`), if it said.
+  public let retryAfter: Double?
 
-  public init(status: Int, body: Data) {
+  public init(status: Int, body: Data, retryAfter: Double? = nil) {
     self.status = status
     self.body = body
+    self.retryAfter = retryAfter
   }
 }
 
@@ -97,17 +100,102 @@ public protocol Transport: Sendable {
 public struct URLSessionTransport: Transport {
   public init() {}
 
+  /// The request's timeout counts quiet time, not total time, and a streamed answer keeps
+  /// sending bytes while the model works, so a long answer no longer runs out the clock.
   public func send(_ request: URLRequest) async throws -> HTTPResult {
     let (data, response) = try await URLSession.shared.data(for: request)
-    return HTTPResult(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+    let http = response as? HTTPURLResponse
+    return HTTPResult(
+      status: http?.statusCode ?? 0, body: data,
+      retryAfter: http?.value(forHTTPHeaderField: "retry-after").flatMap(Double.init))
+  }
+}
+
+/// Puts a streamed answer (server-sent events) back into the shape of a whole one, so the
+/// rest of the client reads both the same way.
+enum StreamedAnswer {
+  /// `body` as one JSON answer. A body that is not a stream is returned as it is.
+  static func whole(_ body: Data, provider: AIProviderKind) throws -> Data {
+    guard let text = String(data: body, encoding: .utf8) else { return body }
+    let start = text.drop { $0.isWhitespace }
+    guard start.hasPrefix("event:") || start.hasPrefix("data:") else { return body }
+    // Only the line ends a stream uses: a line separator inside an answer is not one.
+    let lines = text.split { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }
+    let events: [[String: Any]] = lines.compactMap { line in
+      guard line.hasPrefix("data:") else { return nil }
+      let json = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+      return (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+    }
+    let answer: [String: Any]
+    switch provider {
+    case .anthropic: answer = try anthropic(events)
+    case .openAI: answer = try openAI(events)
+    }
+    return try JSONSerialization.data(withJSONObject: answer)
+  }
+
+  /// Rebuilds the message's content blocks: text is joined from its deltas and each
+  /// citation is put back on its block. A stream that names an error, or that ends before
+  /// `message_stop`, is not an answer.
+  private static func anthropic(_ events: [[String: Any]]) throws -> [String: Any] {
+    var blocks: [Int: [String: Any]] = [:]
+    var stopReason: Any = NSNull()
+    var finished = false
+    for event in events {
+      switch event["type"] as? String {
+      case "content_block_start":
+        guard let index = event["index"] as? Int else { continue }
+        blocks[index] = event["content_block"] as? [String: Any] ?? [:]
+      case "content_block_delta":
+        guard let index = event["index"] as? Int, let delta = event["delta"] as? [String: Any]
+        else { continue }
+        switch delta["type"] as? String {
+        case "text_delta":
+          let text = blocks[index]?["text"] as? String ?? ""
+          blocks[index, default: [:]]["text"] = text + (delta["text"] as? String ?? "")
+        case "citations_delta":
+          guard let citation = delta["citation"] else { continue }
+          let cited = blocks[index]?["citations"] as? [Any] ?? []
+          blocks[index, default: [:]]["citations"] = cited + [citation]
+        default: continue
+        }
+      case "message_delta":
+        if let reason = (event["delta"] as? [String: Any])?["stop_reason"] { stopReason = reason }
+      case "message_stop": finished = true
+      case "error": throw AIError.unavailable(nil)
+      default: continue
+      }
+    }
+    guard finished else { throw AIError.invalidResponse }
+    return [
+      "content": blocks.keys.sorted().compactMap { blocks[$0] }, "stop_reason": stopReason,
+    ]
+  }
+
+  /// The finished response rides whole on the last event.
+  private static func openAI(_ events: [[String: Any]]) throws -> [String: Any] {
+    for event in events.reversed() {
+      switch event["type"] as? String {
+      case "response.completed", "response.incomplete":
+        guard let response = event["response"] as? [String: Any] else { continue }
+        return response
+      case "response.failed", "error": throw AIError.unavailable(nil)
+      default: continue
+      }
+    }
+    throw AIError.invalidResponse
   }
 }
 
 /// One AI call: refused before any I/O without disclosure and key, retried with
-/// backoff on 429 and 5xx (max 3 attempts), never after a timeout, and only ever
-/// returns schema-valid JSON.
+/// backoff on 429 and 5xx (max 3 attempts, waiting as long as the provider asks, or giving
+/// up at once if that is more than `longestWait`), never after a timeout or a dropped
+/// connection, and only ever returns schema-valid JSON. Answers are streamed, so a long one does not time out half way.
 public struct AIClient: Sendable {
   public static let maxAttempts = 3
+  /// The most a `retry-after` is waited out; a provider asking for longer is busy enough
+  /// that the person hears about it at once instead.
+  public static let longestWait: Duration = .seconds(30)
 
   let transport: any Transport
   let key: @Sendable (AIProviderKind) -> String?
@@ -137,7 +225,8 @@ public struct AIClient: Sendable {
     guard let apiKey = key(provider), !apiKey.isEmpty else { throw AIError.noKey }
     let request = try Self.request(
       payload, provider: provider, model: model, key: apiKey, effort: effort)
-    return try Self.parse(try await perform(request), payload: payload, provider: provider)
+    let body = try await perform(request, provider: provider)
+    return try Self.parse(body, payload: payload, provider: provider)
   }
 
   /// Searches the web for `question` and returns what the provider found, in its own words,
@@ -156,7 +245,8 @@ public struct AIClient: Sendable {
       let request = try Self.researchRequest(
         question, system: system, provider: provider, model: model, key: apiKey,
         maxSearches: maxSearches, domains: domains)
-      return try Self.parseResearch(try await perform(request), provider: provider)
+      let body = try await perform(request, provider: provider)
+      return try Self.parseResearch(body, provider: provider)
     }
     guard !domains.isEmpty else { return try await ask([]) }
     do {
@@ -167,7 +257,7 @@ public struct AIClient: Sendable {
   }
 
   /// Sends one request with retries and returns the body of a 2xx answer.
-  private func perform(_ request: URLRequest) async throws -> Data {
+  private func perform(_ request: URLRequest, provider: AIProviderKind) async throws -> Data {
     for attempt in 1...Self.maxAttempts {
       let result: HTTPResult
       do {
@@ -181,7 +271,9 @@ public struct AIClient: Sendable {
           error.code)
       {
         throw AIError.offline
-      } catch let error as URLError where error.code == .timedOut {
+      } catch let error as URLError
+        where [.timedOut, .networkConnectionLost].contains(error.code)
+      {
         // The provider may have received, and billed, the request: never send it again.
         throw AIError.unavailable(nil)
       } catch {
@@ -190,11 +282,15 @@ public struct AIClient: Sendable {
         continue
       }
       switch result.status {
-      case 200..<300: return result.body
+      case 200..<300: return try StreamedAnswer.whole(result.body, provider: provider)
       case 401: throw AIError.keyRejected
       case 429, 500...599:
         if attempt == Self.maxAttempts { throw AIError.unavailable(result.status) }
-        try await pause(attempt)
+        let asked = result.retryAfter.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        if let asked, asked > Self.longestWait / .seconds(1) {
+          throw AIError.unavailable(result.status)
+        }
+        try await pause(attempt, asked: asked.map { .seconds($0) })
       default: throw AIError.http(result.status)
       }
     }
@@ -245,8 +341,9 @@ public struct AIClient: Sendable {
     }.sorted(by: >)
   }
 
-  private func pause(_ attempt: Int) async throws {
-    do { try await sleep(backoff * (1 << (attempt - 1))) } catch { throw AIError.cancelled }
+  private func pause(_ attempt: Int, asked: Duration? = nil) async throws {
+    let wait = max(backoff * (1 << (attempt - 1)), asked ?? .zero)
+    do { try await sleep(wait) } catch { throw AIError.cancelled }
   }
 
   // MARK: Requests
@@ -279,7 +376,7 @@ public struct AIClient: Sendable {
       body = [
         "model": model, "max_tokens": 16000, "system": payload.system,
         "messages": [["role": "user", "content": content]],
-        "output_config": output,
+        "output_config": output, "stream": true,
       ]
     case .openAI:
       request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
@@ -289,7 +386,7 @@ public struct AIClient: Sendable {
         content.append(["type": "input_image", "image_url": "data:image/jpeg;base64,\(image)"])
       }
       var openAIBody: [String: Any] = [
-        "model": model, "instructions": payload.system,
+        "model": model, "instructions": payload.system, "stream": true,
         "input": [["role": "user", "content": content]],
         "text": [
           "format": [
@@ -328,7 +425,7 @@ public struct AIClient: Sendable {
       body = [
         "model": model, "max_tokens": 8000, "system": system,
         "messages": [["role": "user", "content": question]],
-        "tools": [tool],
+        "tools": [tool], "stream": true,
       ]
     case .openAI:
       request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
@@ -337,7 +434,7 @@ public struct AIClient: Sendable {
       if !domains.isEmpty { tool["filters"] = ["allowed_domains": domains] }
       body = [
         "model": model, "instructions": system, "input": question,
-        "tools": [tool], "max_tool_calls": maxSearches,
+        "tools": [tool], "max_tool_calls": maxSearches, "stream": true,
       ]
     }
     request.httpMethod = "POST"

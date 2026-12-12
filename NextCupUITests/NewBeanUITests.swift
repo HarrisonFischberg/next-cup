@@ -36,8 +36,12 @@ final class NewBeanUITests: XCTestCase {
     let shot = XCTAttachment(screenshot: app.screenshot())
     shot.lifetime = .keepAlways
     add(shot)
-    try app.screenshot().pngRepresentation.write(
-      to: URL(fileURLWithPath: "/tmp/new/new_brewform_new_bean.png"))
+    // A copy for design review, only where that folder has been made.
+    let review = URL(fileURLWithPath: "/tmp/new")
+    if FileManager.default.fileExists(atPath: review.path) {
+      try app.screenshot().pngRepresentation.write(
+        to: review.appendingPathComponent("new_brewform_new_bean.png"))
+    }
   }
 
   /// Brew setup: "Add new beans" in the Beans picker opens the same bean screen as the Beans

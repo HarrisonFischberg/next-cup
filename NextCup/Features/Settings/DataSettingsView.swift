@@ -8,22 +8,18 @@ enum BackupStatus {
   static let errorKey = "backup.lastError"
 
   /// Writes today's backup if there is none yet. A failure is remembered and
-  /// shown in Settings instead of being dropped. Rows are read on the main thread;
-  /// encoding them, every photo included, runs off it so launch never freezes.
-  @MainActor static func runDaily(_ container: ModelContainer, defaults: UserDefaults = .standard) {
-    let backups = BackupStore.standard()
-    guard !backups.hasBackup() else { return }
-    let archive: DataArchive
-    do {
-      archive = try DataExporter(store: Store(context: container.mainContext)).archive()
-    } catch {
-      defaults.set(error.localizedDescription, forKey: errorKey)
-      return
-    }
-    Task {
+  /// shown in Settings instead of being dropped. Reading the rows (every photo included)
+  /// and encoding them both run off the main thread, through a context of their own, so
+  /// the first scroll after launch never waits for the backup.
+  @MainActor @discardableResult static func runDaily(
+    _ container: ModelContainer, defaults: UserDefaults = .standard,
+    backups: BackupStore = .standard()
+  ) -> Task<Void, Never>? {
+    guard !backups.hasBackup() else { return nil }
+    return Task {
       let failure = await Task.detached(priority: .utility) { () -> String? in
         do {
-          try backups.backUp { try DataExporter.encode(archive) }
+          try backups.backUp(DataExporter.archive(in: ModelContext(container)))
           return nil
         } catch {
           return error.localizedDescription
@@ -254,7 +250,7 @@ struct DataSettingsView: View {
     do {
       stages = ["Checking the file", "Comparing with your journal", "Ready to review"]
       stage = 0
-      let archive = try DataImporter.decode(Data(contentsOf: url))
+      let archive = try BackupStore.archive(at: url)
       stage = 1
       let checked = try DataImporter(store: store).plan(for: archive)
       stage = 2
