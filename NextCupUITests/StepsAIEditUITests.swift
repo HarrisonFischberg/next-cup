@@ -1,28 +1,30 @@
 import XCTest
 
-/// "Edit with AI" on Start brew, in its three drafts: the way in, the note and the result.
-/// Screenshots are written while `docs/design/ai-edit-steps/.capture` exists, named with
-/// CAPTURE_PREFIX (default new_). `-fakeReviseAI` answers in place of the live AI.
-final class StepsAIEditCaptureUITests: XCTestCase {
+/// "Fix it with AI" on Start brew: the way in, the note, the result and the saved recipe,
+/// then the same on the saved recipe, which is changed in place with Undo. Screenshots are
+/// written while `docs/design/ai-edit-steps/.capture` exists, named with CAPTURE_PREFIX
+/// (default new_). `-fakeReviseAI` answers in place of the live AI.
+final class StepsAIEditUITests: XCTestCase {
   @MainActor
-  func testCaptureEditWithAIDrafts() throws {
+  func testFixWithAISavesACopyThenChangesItInPlaceWithUndo() throws {
     let folder = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("docs/design/ai-edit-steps")
-    guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(".capture").path)
-    else { throw XCTSkip("capture only") }
+    let captures = FileManager.default.fileExists(
+      atPath: folder.appendingPathComponent(".capture").path)
     let prefix = ProcessInfo.processInfo.environment["CAPTURE_PREFIX"] ?? "new_"
-    for (letter, draft) in [("a", "pill"), ("b", "inline"), ("c", "button")] {
+    do {
       let app = XCUIApplication()
       app.launchArguments = [
         "-inMemoryStore", "-resetNavigationState", "-resetDraft", "-appStyle", "sundayStudio",
-        "-fakeReviseAI", "-aiEditDraft", draft, "-brewer.size.switchable-dripper", "switch-03",
+        "-fakeReviseAI", "-brewer.size.switchable-dripper", "switch-03",
       ]
       app.launch()
       func shot(_ name: String) throws {
+        guard captures else { return }
         sleep(1)
         try app.screenshot().pngRepresentation.write(
-          to: folder.appendingPathComponent("\(prefix)\(letter)-\(name).png"))
+          to: folder.appendingPathComponent("\(prefix)\(name).png"))
       }
       func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
@@ -56,7 +58,6 @@ final class StepsAIEditCaptureUITests: XCTestCase {
       if !go.isHittable { app.swipeUp() }
       go.tap()
       XCTAssertTrue(element("recipe.revise.result").waitForExistence(timeout: 10))
-      if draft == "inline" { bring(element("recipe.revise.use"), above: 0.3) }
       try shot("3-result")
       element("recipe.revise.use").tap()
       // The built-in recipe stays; the revised one opens on top under its new name.
@@ -65,6 +66,23 @@ final class StepsAIEditCaptureUITests: XCTestCase {
           NSPredicate(format: "label CONTAINS[c] %@", "(AI edit)")
         ).firstMatch.waitForExistence(timeout: 5))
       try shot("4-saved")
+      // The saved recipe is the user's own, so the next fix changes it in place, with Undo.
+      let time = element("recipe.time")
+      XCTAssertTrue(time.label.contains("4:00"), time.label)
+      bring(element("recipe.steps.change"), above: 0.45)
+      element("recipe.steps.ai").tap()
+      XCTAssertTrue(idea.waitForExistence(timeout: 5))
+      idea.tap()
+      element("recipe.revise.go").tap()
+      XCTAssertTrue(element("recipe.revise.result").waitForExistence(timeout: 10))
+      element("recipe.revise.use").tap()
+      let undo = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Undo")).firstMatch
+      XCTAssertTrue(undo.waitForExistence(timeout: 5))
+      XCTAssertTrue(time.label.contains("4:30"), time.label)
+      try shot("5-undo")
+      undo.tap()
+      XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+      XCTAssertTrue(time.label.contains("4:00"), time.label)
       app.terminate()
     }
   }

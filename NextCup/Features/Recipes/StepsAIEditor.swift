@@ -1,33 +1,7 @@
 import NextCupKit
 import SwiftUI
 
-/// The three drafts of "Edit with AI" on Start brew, kept side by side until one is picked.
-/// `-aiEditDraft pill|inline|button` chooses one for screenshots.
-enum AIEditDraft: String {
-  /// A: a filled "Edit with AI" pill in the heading; the note and the result are a sheet,
-  /// and the result is one list with old values struck through.
-  case pill
-  /// B: an "Improve with AI" row at the top of the steps card that opens in place; the changed
-  /// steps show on the card itself with Keep and Undo.
-  case inline
-  /// C: a full-width "Fix with AI" button over the steps; the result is a sheet with
-  /// Before and After side by side.
-  case button
-
-  static var current: AIEditDraft {
-    AIEditDraft(rawValue: UserDefaults.standard.string(forKey: "aiEditDraft") ?? "") ?? .pill
-  }
-
-  var title: String {
-    switch self {
-    case .pill: "Edit with AI"
-    case .inline: "Improve with AI"
-    case .button: "Fix with AI"
-    }
-  }
-}
-
-/// The Brew steps card on Start brew with "Edit with AI": say what is off with the steps
+/// The Brew steps card on Start brew with "Fix it with AI": say what is off with the steps
 /// ("the steep is too short") and the AI changes only that. Nothing is saved until the new
 /// steps are accepted; `accept` gets the whole revised recipe.
 struct StepsAIEditor: View {
@@ -39,7 +13,6 @@ struct StepsAIEditor: View {
   let onEdit: () -> Void
   let accept: (RecipeReviewAI.Review) -> Void
 
-  private let variant = AIEditDraft.current
   /// What the user typed; kept when the sheet closes, so a half-written note is not lost.
   @State private var text = ""
   @State private var working = false
@@ -68,105 +41,31 @@ struct StepsAIEditor: View {
   var body: some View {
     let rows = draft.steps.enumerated().map { BrewStepRow(index: $0, step: $1) }
     let totalS = max(draft.totalTimeS ?? 0, (rows.last?.startS ?? 0) + 30)
-    let card = BrewStepsCard(
-      rows: rows, totalS: totalS, units: units, onEdit: onEdit,
-      ai: variant == .pill ? .init(title: variant.title, action: open) : nil,
-      banner: banner, inCard: inCard, changes: variant == .inline ? changes : nil
+    BrewStepsCard(
+      rows: rows, totalS: totalS, units: units, onEdit: onEdit, banner: AnyView(entry)
     )
     // A new dose or brewer size makes new steps; an answer about the old ones is stale.
     .onChange(of: draft) { review = nil }
-    if variant == .inline {
-      gates(card)
-    } else {
-      card.sheet(isPresented: $composing) { gates(sheet).onDisappear { job?.cancel() } }
-    }
+    .sheet(isPresented: $composing) { gates(sheet).onDisappear { job?.cancel() } }
   }
 
   // MARK: On the card
 
-  private var banner: AnyView? {
-    switch variant {
-    case .pill: nil
-    case .button:
-      AnyView(
-        Button(action: open) {
-          HStack(spacing: DS.Space.sm) {
-            AISpark()
-            Text("Something off? Fix it with AI").foregroundStyle(DS.onSignal)
-          }
-          .font(.body.weight(.semibold))
-          .frame(maxWidth: .infinity, minHeight: DS.Size.control)
-          .background(DS.signal, in: Capsule())
-          .contentShape(Capsule())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityHint("Say what is off with these steps and the AI changes only that")
-        .accessibilityIdentifier("recipe.steps.ai"))
-    case .inline:
-      review.map { review in
-        AnyView(
-          VStack(alignment: .leading, spacing: DS.Space.md) {
-            ReviewChangesList(changes: review.changes)
-            ForEach(figures(review), id: \.self) {
-              Text($0).font(DS.Font.mono(.footnote, .semibold)).foregroundStyle(DS.ink)
-            }
-            HStack(spacing: DS.Space.sm) {
-              Button("Undo") { discard() }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(DS.ink)
-                .padding(.horizontal, DS.Space.lg).frame(minHeight: DS.Size.minTap)
-                .overlay(Capsule().strokeBorder(DS.line, lineWidth: 1))
-                .contentShape(Capsule())
-                .accessibilityIdentifier("recipe.revise.keep")
-              Button {
-                use(review)
-              } label: {
-                Text("Keep changes").font(.subheadline.weight(.semibold))
-                  .foregroundStyle(DS.onSignal)
-                  .frame(maxWidth: .infinity, minHeight: DS.Size.minTap)
-                  .background(DS.signal, in: Capsule())
-                  .contentShape(Capsule())
-              }
-              .buttonStyle(PressableStyle())
-              .accessibilityIdentifier("recipe.revise.use")
-            }
-          }
-          .padding(DS.Space.md)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .tile()
-          .accessibilityElement(children: .contain)
-          .accessibilityIdentifier("recipe.revise.result"))
+  /// A full-width white button over the steps.
+  private var entry: some View {
+    Button(action: open) {
+      HStack(spacing: DS.Space.sm) {
+        AISpark()
+        Text("Something off? Fix it with AI").foregroundStyle(DS.onSignal)
       }
+      .font(.body.weight(.semibold))
+      .frame(maxWidth: .infinity, minHeight: DS.Size.control)
+      .background(DS.signal, in: Capsule())
+      .contentShape(Capsule())
     }
-  }
-
-  private var inCard: AnyView? {
-    guard variant == .inline, review == nil else { return nil }
-    return AnyView(
-      VStack(alignment: .leading, spacing: DS.Space.md) {
-        Button(action: open) {
-          HStack(spacing: DS.Space.md) {
-            Image(systemName: "sparkles").font(.body.weight(.semibold))
-              .foregroundStyle(DS.accent).frame(width: 44, alignment: .leading)
-              .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-              Text(variant.title).font(.body.weight(.semibold)).foregroundStyle(DS.ink)
-              Text("Say what's off and it changes only that").font(.subheadline)
-                .foregroundStyle(DS.ink2).multilineTextAlignment(.leading)
-            }
-            Spacer(minLength: DS.Space.sm)
-            Image(systemName: "chevron.down").font(.footnote.weight(.bold))
-              .foregroundStyle(DS.ink2).rotationEffect(.degrees(composing ? 180 : 0))
-              .accessibilityHidden(true)
-          }
-          .frame(minHeight: DS.Size.minTap)
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(composing ? "Open" : "Closed")
-        .accessibilityIdentifier("recipe.steps.ai")
-        if composing { composer(field: DS.bg) }
-      }
-      .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.md))
+    .buttonStyle(PressableStyle())
+    .accessibilityHint("Say what is off with these steps and the AI changes only that")
+    .accessibilityIdentifier("recipe.steps.ai")
   }
 
   // MARK: The note
@@ -226,7 +125,7 @@ struct StepsAIEditor: View {
     return who + "Everything you did not mention stays as it is."
   }
 
-  // MARK: The sheet (drafts A and C)
+  // MARK: The sheet
 
   private var sheet: some View {
     NavigationStack {
@@ -247,7 +146,7 @@ struct StepsAIEditor: View {
       }
       .scrollDismissesKeyboard(.interactively)
       .background(DS.bg)
-      .navigationTitle(review == nil ? variant.title : "Revised steps")
+      .navigationTitle(review == nil ? "Fix with AI" : "Revised steps")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -297,12 +196,8 @@ struct StepsAIEditor: View {
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("recipe.revise.result")
     VStack(alignment: .leading, spacing: DS.Space.md) {
-      SectionRule(variant == .button ? "Before and after" : "Steps")
-      if variant == .button {
-        StepChangeColumns(changes: changes, units: units)
-      } else {
-        StepChangeList(changes: changes, units: units)
-      }
+      SectionRule("Before and after")
+      StepChangeColumns(changes: changes, units: units)
     }
     Text("Suggested by \(review.source). Everything not marked is as it was.")
       .font(.footnote).foregroundStyle(DS.ink2)
@@ -336,22 +231,13 @@ struct StepsAIEditor: View {
 
   private func open() {
     Feedback.tap()
-    if variant == .inline {
-      withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { composing.toggle() }
-      if !composing { typing = false }
-    } else {
-      composing = true
-    }
+    composing = true
   }
 
   private func close() {
     job?.cancel()
     typing = false
-    if variant == .inline {
-      withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { composing = false }
-    } else {
-      composing = false
-    }
+    composing = false
   }
 
   /// Drops the AI's steps and goes back to the note, which is still there to change.
