@@ -60,11 +60,14 @@ struct BrewStepsCard: View {
   let totalS: Int
   let units: UnitPreferences
   let onEdit: () -> Void
+  /// Between the heading and the steps: "Fix it with AI".
+  var banner: AnyView?
   @State private var open: Int?
 
   var body: some View {
     VStack(alignment: .leading, spacing: DS.Space.md) {
       StepsHeader(rows: rows, totalS: totalS, units: units, onEdit: onEdit)
+      if let banner { banner }
       VStack(spacing: 0) {
         ForEach(rows) { row in
           let expanded = open == row.id
@@ -110,5 +113,19 @@ struct BrewStepsCard: View {
       .background(DS.paper, in: RoundedRectangle(cornerRadius: DS.radius, style: .continuous))
     }
     .padding(.horizontal, DS.Space.lg)
+  }
+}
+
+/// The AI's sparkle on a filled button: the look's accent where that reads on the fill
+/// (orange on Sunday Studio's white button in the dark), else the button's own label colour.
+struct AISpark: View {
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    Image(systemName: "sparkles")
+      .foregroundStyle(
+        AppStyle.current == .sundayStudio && scheme == .dark ? DS.accent : DS.onSignal
+      )
+      .accessibilityHidden(true)
   }
 }

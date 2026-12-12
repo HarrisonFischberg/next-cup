@@ -96,6 +96,25 @@ enum RecipeReviewAI {
     those sources agree on, then fit them to the note.
     """ + "\n" + format
 
+  /// "Edit with AI" on Start brew: the user says what is off with the steps they are about
+  /// to brew, and only that changes.
+  private static let reviseSystem = """
+    You are an expert specialty coffee barista adjusting a home brewer's recipe just before \
+    they brew it. Their note says what is wrong with the steps. Change only what the note \
+    asks for and keep everything else exactly as it is: the same coffee, total water, \
+    temperature and grind, the same steps in the same order, the same pour amounts and the \
+    same instruction wording. When a change moves a step in time (a longer steep, a shorter \
+    finish), move every later step and totalTimeS by the same number of seconds, so the gaps \
+    they did not complain about stay as they were. Add or remove a step only when the note \
+    needs it. When the note names a number, use it exactly. When it only says too short, too \
+    long, too much or too little, change that one thing by a sensible amount (about a \
+    quarter) and leave the rest of the recipe alone. Rewrite an instruction only when its \
+    step changed, so its words match the new time or amount. changes lists each thing you \
+    changed, as what (a few words with the old and the new value, for example "Steep 1:20 \
+    to 1:50") and why (one sentence), and nothing you left alone. Keep the recipe's name.
+    """ + "\n" + format
+    + "\nHere summary is one sentence on what is different from their recipe, and grind is empty."
+
   /// The web search before Create with AI, run only with a keyed provider.
   static let researchSystem = """
     You research coffee recipes for a home brewer. Search well-known specialty coffee \
@@ -237,6 +256,95 @@ enum RecipeReviewAI {
       system: improveSystem, userText: lines.joined(separator: "\n"),
       schemaName: "recipe_review", schema: schema)
   }
+
+  /// The same text "Improve with AI" sends, with the note read as a complaint about the steps.
+  static func revisePayload(
+    _ draft: RecipeDraft, methodName: String?, critique: String, grinder: String? = nil,
+    brewer: BrewerFit? = nil, reference: String? = nil
+  ) -> AIRequestPayload {
+    var payload = payload(
+      draft, methodName: methodName, note: critique, grinder: grinder, brewer: brewer,
+      reference: reference)
+    payload.system = reviseSystem
+    payload.schemaName = "recipe_revise"
+    return payload
+  }
+
+  /// The name of a recipe saved from "Edit with AI": "Steep then release (AI edit)". A name
+  /// that already ends that way is left alone.
+  static func revisedName(_ name: String) -> String {
+    name.hasSuffix(" (AI edit)") ? name : "\(name) (AI edit)"
+  }
+
+  /// True when a tap on "Edit with AI" can go somewhere: a model answers, or the keyed
+  /// provider's notice is still to be shown.
+  static var canRevise: Bool {
+    #if DEBUG
+      if fakesRevision { return true }
+    #endif
+    return isAvailable || DirectAI.pendingDisclosure != nil
+  }
+
+  /// The steps about to be brewed, changed only where `critique` says they are off. The
+  /// answer's grind is not used: the recipe's own grind is not sent, so it stays. The dose,
+  /// water and temperature may move only a little (`Sanity.smallSteps`), and the brewer's
+  /// size holds as for every other recipe answer.
+  static func revise(
+    _ draft: RecipeDraft, method: BrewMethod?, critique: String, grinder: String?
+  ) async throws -> Review {
+    let brewer = BrewerFit.current(method?.builtInKey)
+    let sanity = Sanity(method: method, note: critique, from: draft, smallSteps: true)
+    let payload = revisePayload(
+      draft, methodName: method?.name, critique: critique, grinder: grinder, brewer: brewer,
+      reference: sanity?.reference.promptLine())
+    #if DEBUG
+      if fakesRevision {
+        try await Task.sleep(for: .milliseconds(600))
+        guard let review = parse(fakeRevision(of: draft), base: draft, source: "On this iPhone")
+        else { throw AIError.invalidResponse }
+        return review
+      }
+    #endif
+    return try await review(payload, base: draft, brewer: brewer, sanity: sanity)
+  }
+
+  #if DEBUG
+    /// UI tests and screenshots: the live AI cannot run in the simulator, so `-fakeReviseAI`
+    /// answers through the same parsing with the longest wait 30 seconds longer.
+    static let fakesRevision = ProcessInfo.processInfo.arguments.contains("-fakeReviseAI")
+    static func fakeRevision(of draft: RecipeDraft) -> [String: Any] {
+      let steps = RecipeEditorService.sorted(draft.steps)
+      let end = draft.totalTimeS ?? (steps.last?.startOffsetS ?? 0) + 30
+      // The step that waits longest, so the change is one a person would ask for.
+      let waits = steps.indices.filter { steps[$0].kind == .wait }
+      let longest = (waits.isEmpty ? Array(steps.indices) : waits).max {
+        gap(steps, $0, end) < gap(steps, $1, end)
+      }
+      let from = longest.map { gap(steps, $0, end) } ?? 0
+      return [
+        "summary": "The steep is 30 seconds longer. Everything else is as it was.",
+        "changes": [
+          [
+            "what": "Steep \(RecipeFormat.clock(from)) to \(RecipeFormat.clock(from + 30))",
+            "why": "A longer steep pulls more from the coffee, which is what you asked for.",
+          ]
+        ],
+        "name": "", "doseG": draft.doseG, "waterG": draft.waterG, "tempC": draft.tempC ?? 0,
+        "totalTimeS": end + 30, "grind": "",
+        "steps": steps.enumerated().map { index, step -> [String: Any] in
+          [
+            "kind": step.kind.rawValue,
+            "atS": step.startOffsetS + (index > (longest ?? steps.count) ? 30 : 0),
+            "waterG": step.targetCumulativeWaterG ?? 0, "instruction": step.instruction,
+          ]
+        },
+      ]
+    }
+
+    private static func gap(_ steps: [RecipeStepDraft], _ index: Int, _ end: Int) -> Int {
+      (index + 1 < steps.count ? steps[index + 1].startOffsetS : end) - steps[index].startOffsetS
+    }
+  #endif
 
   /// What the web search is asked: the same brewer, grinder and note Create with AI sends.
   static func researchQuestion(methodName: String, style: String, note: String, grinder: String?)
