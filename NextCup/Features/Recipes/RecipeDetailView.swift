@@ -69,6 +69,10 @@ private struct RecipeDetailContent: View {
   @AppStorage private var brewerSizeID: String
   /// The dose a brew too big for the brewer was brought down to, and the sentence saying so.
   @State private var capped: (doseG: Double, note: String)?
+  @Environment(\.modelContext) private var context
+  /// This recipe before "Edit with AI" changed it in place, for Undo.
+  @State private var beforeRevision: RecipeDraft?
+  @State private var revisionFailed: String?
 
   init(recipe: Recipe) {
     self.recipe = recipe
@@ -151,6 +155,7 @@ private struct RecipeDetailContent: View {
           if startFailed {
             StateBanner(kind: .error, message: "This recipe cannot be timed. Check its steps.")
           }
+          if let revisionFailed { StateBanner(kind: .error, message: revisionFailed) }
           beansRow
           doseControls
           grinderRow
@@ -178,11 +183,19 @@ private struct RecipeDetailContent: View {
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if !steps.isEmpty {
-        SteelButton(title: "Start brew", action: startBrew)
-          .accessibilityIdentifier("recipe.start")
-          .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.md)
-          .background(DS.bg, ignoresSafeAreaEdges: .bottom)
-          .overlay(alignment: .top) { Hairline().opacity(0.5) }
+        VStack(spacing: DS.Space.sm) {
+          if let beforeRevision {
+            SteelToast(message: "Steps changed by AI", actionTitle: "Undo") {
+              undoRevision(beforeRevision)
+            }
+            .accessibilityIdentifier("recipe.revise.undo")
+          }
+          SteelButton(title: "Start brew", action: startBrew)
+            .accessibilityIdentifier("recipe.start")
+        }
+        .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.md)
+        .background(DS.bg, ignoresSafeAreaEdges: .bottom)
+        .overlay(alignment: .top) { Hairline().opacity(0.5) }
       }
     }
     .navigationDestination(item: $timerSetup) { TimerView(setup: $0) }
@@ -668,10 +681,9 @@ private struct RecipeDetailContent: View {
       Text("This recipe has no steps yet.").font(.body).foregroundStyle(DS.ink2)
         .padding(.horizontal, DS.Space.lg)
     } else {
-      let draft = fitted?.draft ?? brewDraft
-      let rows = draft.steps.enumerated().map { BrewStepRow(index: $0, step: $1) }
-      let totalS = max(draft.totalTimeS ?? 0, (rows.last?.startS ?? 0) + 30)
-      BrewStepsCard(rows: rows, totalS: totalS, units: units, onEdit: changeSteps)
+      StepsAIEditor(
+        draft: fitted?.draft ?? brewDraft, method: recipe.method, grinderName: grinder?.name,
+        units: units, onEdit: changeSteps, accept: useRevision)
     }
   }
 
@@ -692,6 +704,47 @@ private struct RecipeDetailContent: View {
     var draft = fitted?.draft ?? brewDraft
     draft.name = "\(recipe.name) (\(size))"
     editor = .prepared(draft)
+  }
+
+  /// The AI's revised steps become the recipe to brew. One of the user's own recipes at its
+  /// own size is changed in place, with Undo; anything else (a built-in, or another size)
+  /// is saved as a new recipe that opens on top, and the original stays.
+  private func useRevision(_ review: RecipeReviewAI.Review) {
+    let service = RecipeEditorService(store: Store(context: context))
+    var draft = review.draft
+    draft.tuningNote = RecipeReviewAI.note(
+      draft.tuningNote, grind: review.grind, grinder: grinder?.name)
+    let before = editsInPlace ? service.draft(from: recipe, asCopy: false) : nil
+    draft.sourceID = before?.sourceID
+    if before == nil { draft.name = Self.revisedName(recipe.name) }
+    switch service.save(draft) {
+    case .failure(let failure):
+      revisionFailed = failure.message
+    case .success(let saved):
+      revisionFailed = nil
+      guard let before else {
+        savedCopy = saved.id
+        return
+      }
+      beforeRevision = before
+      Task {
+        try? await Task.sleep(for: .seconds(8))
+        if !Task.isCancelled, beforeRevision == before { beforeRevision = nil }
+      }
+    }
+  }
+
+  private func undoRevision(_ before: RecipeDraft) {
+    beforeRevision = nil
+    if case .failure(let failure) = RecipeEditorService(store: Store(context: context)).save(before)
+    {
+      revisionFailed = failure.message
+    }
+  }
+
+  /// "Steep and release (AI edit)"; a name that already ends that way is left alone.
+  static func revisedName(_ name: String) -> String {
+    name.hasSuffix(" (AI edit)") ? name : "\(name) (AI edit)"
   }
 
   @ViewBuilder private var credit: some View {

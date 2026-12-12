@@ -13,33 +13,66 @@ struct BrewStepRow: Identifiable {
   var name: String { RecipeFormat.title(step.kind) }
 }
 
-/// Title, a one-line summary and a quiet Edit.
+/// Title, a one-line summary and a quiet Edit. With `ai`, a filled "Edit with AI" pill sits
+/// beside an Edit that keeps only its icon, so both fit the line.
 private struct StepsHeader: View {
   let rows: [BrewStepRow]
   let totalS: Int
   let units: UnitPreferences
   let onEdit: () -> Void
+  var ai: BrewStepsCard.HeaderAI?
+  @Environment(\.dynamicTypeSize) private var dts
 
   var body: some View {
-    HStack(alignment: .center) {
+    let layout =
+      dts.isAccessibilitySize && ai != nil
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: DS.Space.sm))
+      : AnyLayout(HStackLayout(alignment: .center))
+    layout {
       VStack(alignment: .leading, spacing: 2) {
         Text("Brew steps".dsTitle).font(DS.Font.headline).foregroundStyle(DS.ink)
           .accessibilityAddTraits(.isHeader)
         Text(summary).font(.footnote).foregroundStyle(DS.ink2)
       }
-      Spacer(minLength: DS.Space.sm)
-      Button(action: onEdit) {
-        Label("Edit", systemImage: "slider.horizontal.3")
+      if !(dts.isAccessibilitySize && ai != nil) { Spacer(minLength: DS.Space.sm) }
+      HStack(spacing: DS.Space.sm) {
+        if let ai {
+          Button(action: ai.action) {
+            HStack(spacing: 6) {
+              AISpark()
+              Text(ai.title).foregroundStyle(DS.onSignal).lineLimit(1)
+            }
+            .fixedSize()
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, DS.Space.md).frame(minHeight: 36)
+            .background(DS.signal, in: Capsule())
+            .contentShape(Capsule())
+          }
+          .buttonStyle(PressableStyle())
+          .frame(minHeight: DS.Size.minTap)
+          .accessibilityHint("Say what is off with these steps and the AI changes only that")
+          .accessibilityIdentifier("recipe.steps.ai")
+        }
+        Button(action: onEdit) {
+          Group {
+            if ai == nil {
+              Label("Edit", systemImage: "slider.horizontal.3")
+                .padding(.horizontal, DS.Space.md)
+            } else {
+              Image(systemName: "slider.horizontal.3").frame(width: 36)
+            }
+          }
           .font(.subheadline.weight(.semibold))
-          .padding(.horizontal, DS.Space.md).frame(minHeight: 36)
+          .frame(minHeight: 36)
           .overlay(Capsule().strokeBorder(DS.line, lineWidth: 1))
           .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).foregroundStyle(DS.ink)
+        .frame(minWidth: DS.Size.minTap, minHeight: DS.Size.minTap)
+        .accessibilityLabel("Edit steps")
+        .accessibilityHint("Add or change steps yourself")
+        .accessibilityIdentifier("recipe.steps.change")
       }
-      .buttonStyle(.plain).foregroundStyle(DS.ink)
-      .frame(minHeight: DS.Size.minTap)
-      .accessibilityLabel("Edit steps")
-      .accessibilityHint("Add or change steps, with optional AI suggestions")
-      .accessibilityIdentifier("recipe.steps.change")
     }
   }
 
@@ -60,13 +93,32 @@ struct BrewStepsCard: View {
   let totalS: Int
   let units: UnitPreferences
   let onEdit: () -> Void
+  /// "Edit with AI" in the heading.
+  var ai: HeaderAI?
+  /// Between the heading and the steps.
+  var banner: AnyView?
+  /// Inside the card, over the first step.
+  var inCard: AnyView?
+  /// A before/after comparison drawn in place of the steps.
+  var changes: [StepChange]?
   @State private var open: Int?
+
+  struct HeaderAI {
+    let title: String
+    let action: () -> Void
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: DS.Space.md) {
-      StepsHeader(rows: rows, totalS: totalS, units: units, onEdit: onEdit)
+      StepsHeader(rows: rows, totalS: totalS, units: units, onEdit: onEdit, ai: ai)
+      if let banner { banner }
       VStack(spacing: 0) {
-        ForEach(rows) { row in
+        if let inCard {
+          inCard
+          Rectangle().fill(DS.line.opacity(0.35)).frame(height: DS.hairline)
+        }
+        if let changes { StepChangeList(changes: changes, units: units) }
+        ForEach(changes == nil ? rows : []) { row in
           let expanded = open == row.id
           Button {
             withAnimation(.snappy(duration: 0.25)) { open = expanded ? nil : row.id }
@@ -110,5 +162,19 @@ struct BrewStepsCard: View {
       .background(DS.paper, in: RoundedRectangle(cornerRadius: DS.radius, style: .continuous))
     }
     .padding(.horizontal, DS.Space.lg)
+  }
+}
+
+/// The AI's sparkle on a filled button: the look's accent where that reads on the fill
+/// (orange on Sunday Studio's white), else the button's own label colour.
+struct AISpark: View {
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    Image(systemName: "sparkles")
+      .foregroundStyle(
+        AppStyle.current == .sundayStudio && scheme == .dark ? DS.accent : DS.onSignal
+      )
+      .accessibilityHidden(true)
   }
 }
