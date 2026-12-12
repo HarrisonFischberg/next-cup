@@ -269,6 +269,12 @@ enum RecipeReviewAI {
     return payload
   }
 
+  /// The name of a recipe saved from "Edit with AI": "Steep then release (AI edit)". A name
+  /// that already ends that way is left alone.
+  static func revisedName(_ name: String) -> String {
+    name.hasSuffix(" (AI edit)") ? name : "\(name) (AI edit)"
+  }
+
   /// True when a tap on "Edit with AI" can go somewhere: a model answers, or the keyed
   /// provider's notice is still to be shown.
   static var canRevise: Bool {

@@ -78,7 +78,7 @@ struct StepsAIEditor: View {
     if variant == .inline {
       gates(card)
     } else {
-      card.sheet(isPresented: $composing, onDismiss: { job?.cancel() }) { gates(sheet) }
+      card.sheet(isPresented: $composing) { gates(sheet).onDisappear { job?.cancel() } }
     }
   }
 
@@ -235,9 +235,11 @@ struct StepsAIEditor: View {
           if let review, let changes {
             result(review, changes)
           } else {
-            Text("Tell the AI what is off with these steps. It changes only that and keeps the rest.")
-              .font(.body).foregroundStyle(DS.ink)
-              .fixedSize(horizontal: false, vertical: true)
+            Text(
+              "Tell the AI what is off with these steps. It changes only that and keeps the rest."
+            )
+            .font(.body).foregroundStyle(DS.ink)
+            .fixedSize(horizontal: false, vertical: true)
             composer(field: DS.paper)
           }
         }

@@ -716,7 +716,7 @@ private struct RecipeDetailContent: View {
       draft.tuningNote, grind: review.grind, grinder: grinder?.name)
     let before = editsInPlace ? service.draft(from: recipe, asCopy: false) : nil
     draft.sourceID = before?.sourceID
-    if before == nil { draft.name = Self.revisedName(recipe.name) }
+    if before == nil { draft.name = RecipeReviewAI.revisedName(recipe.name) }
     switch service.save(draft) {
     case .failure(let failure):
       revisionFailed = failure.message
@@ -740,11 +740,6 @@ private struct RecipeDetailContent: View {
     {
       revisionFailed = failure.message
     }
-  }
-
-  /// "Steep and release (AI edit)"; a name that already ends that way is left alone.
-  static func revisedName(_ name: String) -> String {
-    name.hasSuffix(" (AI edit)") ? name : "\(name) (AI edit)"
   }
 
   @ViewBuilder private var credit: some View {
