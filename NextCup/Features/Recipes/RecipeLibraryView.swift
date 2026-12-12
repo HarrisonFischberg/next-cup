@@ -109,26 +109,22 @@ struct RecipeLibraryView: View {
             self.deleteError = nil
           }
         }
-        if recipes.isEmpty {
-          EmptyState(
-            title: "No recipes yet",
-            message: "Starter recipes load with the app. Recipes you create will be listed here.",
-            actionTitle: "New recipe", action: { editor = .new })
-        } else if matches.isEmpty {
-          EmptyState(
-            title: "No matches", message: "No recipe matches “\(search)”. Try a method or a name.",
-            actionTitle: "Clear search", action: { search = "" })
-        } else if searching {
-          ForEach(groups, id: \.title) { group in section(group.title, group.recipes) }
+        if searching {
+          if matches.isEmpty {
+            EmptyState(
+              title: "No matches",
+              message: "No recipe matches “\(search)”. Try a method or a name.",
+              actionTitle: "Clear search", action: { search = "" })
+          } else {
+            ForEach(groups, id: \.title) { group in section(group.title, group.recipes) }
+          }
         } else {
           autoNextCup
-          SectionRule("Recipes for your Next Cup")
-          if nextCups.isEmpty {
-            Text("Brew a saved recipe and rate it. Your next cup to make lands here.")
-              .font(.subheadline).foregroundStyle(DS.ink2)
-              .accessibilityIdentifier("recipes.nextCup.empty")
-          } else {
-            section("", nextCups)
+          if !nextCups.isEmpty {
+            VStack(alignment: .leading, spacing: DS.Space.md) {
+              SectionRule("Recipes for your Next Cup")
+              section("", nextCups)
+            }
           }
           ForEach(toTry, id: \.title) { group in
             SectionRule(title: group.title) {
@@ -143,8 +139,23 @@ struct RecipeLibraryView: View {
             section("", group.recipes)
           }
           methods
-          SectionRule("Your recipes")
-          ForEach(groups, id: \.title) { group in section(group.title, group.recipes) }
+          if nextCups.isEmpty {
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+              SectionRule("Recipes for your Next Cup")
+              Text("Rate a brew to get a recipe tailored to your taste.")
+                .font(.subheadline).foregroundStyle(DS.ink2)
+                .accessibilityIdentifier("recipes.nextCup.empty")
+            }
+          }
+          if matches.isEmpty {
+            EmptyState(
+              title: "Your recipes",
+              message: "Choose a method above or create a recipe of your own.",
+              actionTitle: "New recipe", action: { editor = .new })
+          } else {
+            SectionRule("Your recipes")
+            ForEach(groups, id: \.title) { group in section(group.title, group.recipes) }
+          }
         }
       }
       .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.lg)
@@ -286,13 +297,23 @@ struct RecipeLibraryView: View {
   /// for the rest in its corner.
   private var methods: some View {
     VStack(alignment: .leading, spacing: DS.Space.sm) {
-      HStack(alignment: .firstTextBaseline) {
-        Text("Explore by method").font(DS.Font.headline).foregroundStyle(DS.ink)
-          .accessibilityAddTraits(.isHeader)
-        Spacer(minLength: DS.Space.sm)
-        moreMethods
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline) {
+          methodHeading
+          Spacer(minLength: DS.Space.sm)
+          moreMethods
+        }
+        VStack(alignment: .leading, spacing: 0) {
+          methodHeading
+          moreMethods
+        }
       }
-      .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.md)
+      .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.sm)
+      if shownMethods.isEmpty {
+        Text("Select a method to see its recipes here.")
+          .font(.subheadline).foregroundStyle(DS.ink2)
+          .padding(.horizontal, DS.Space.lg).padding(.bottom, DS.Space.lg)
+      }
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(alignment: .top, spacing: DS.Space.lg) {
           ForEach(shownMethods) { method in
@@ -307,16 +328,21 @@ struct RecipeLibraryView: View {
     .colorBlock()
   }
 
+  private var methodHeading: some View {
+    Text("Explore by method").font(DS.Font.headline).foregroundStyle(DS.ink)
+      .accessibilityAddTraits(.isHeader)
+  }
+
   private func methodTile(_ method: BrewMethod) -> some View {
     let count = method.builtInKey == NespressoJokeView.methodKey ? 1 : method.recipes?.count ?? 0
-    let side: CGFloat = dts.isAccessibilitySize ? 120 : 88
+    let side: CGFloat = dts.isAccessibilitySize ? 120 : 76
     return VStack(spacing: DS.Space.xs) {
       BrewGlyphView(glyph: method.glyph).frame(width: side, height: side)
       Text(method.shortName).font(.footnote.weight(.semibold)).foregroundStyle(DS.ink)
         .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
       Text(count == 1 ? "1 style" : "\(count) styles").font(.caption).foregroundStyle(DS.ink2)
     }
-    .frame(width: dts.isAccessibilitySize ? 132 : 100)
+    .frame(width: dts.isAccessibilitySize ? 132 : 94)
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
   }
@@ -403,7 +429,8 @@ struct RecipeLibraryView: View {
   private func card(_ recipe: Recipe) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       if heroPhoto(methodKey: recipe.method?.builtInKey, role: .card) != nil {
-        HeroBanner(methodKey: recipe.method?.builtInKey, role: .card)
+        HeroBanner(
+          methodKey: recipe.method?.builtInKey, role: .card, height: recipe.isNextCup ? 164 : 210)
       } else {
         HStack {
           Spacer(minLength: 0)
@@ -426,7 +453,7 @@ struct RecipeLibraryView: View {
           Text(method).font(.subheadline).foregroundStyle(DS.ink2)
         }
         Hairline().opacity(0.5).padding(.vertical, DS.Space.xs)
-        Text(summary(recipe)).font(DS.Font.mono(.footnote, .semibold)).foregroundStyle(DS.ink)
+        RecipeMeasures(recipe: recipe, units: units)
       }
       .padding(DS.Space.lg)
     }
@@ -437,19 +464,5 @@ struct RecipeLibraryView: View {
     .panel(DS.paper)
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
-  }
-
-  private func summary(_ recipe: Recipe) -> String {
-    var parts = [
-      RecipeFormat.weight(recipe.doseG, units), RecipeFormat.weight(recipe.waterG, units),
-    ]
-    if let ratio = BrewMath.ratioLabel(
-      BrewMath.ratio(
-        doseG: recipe.doseG, waterG: recipe.waterG, iceG: recipe.includesIce ? recipe.iceG : nil))
-    {
-      parts.append(ratio)
-    }
-    if let seconds = recipe.totalTimeS { parts.append(RecipeFormat.clock(seconds)) }
-    return parts.joined(separator: "  ·  ")
   }
 }

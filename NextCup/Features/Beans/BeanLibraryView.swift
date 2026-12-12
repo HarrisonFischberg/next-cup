@@ -208,7 +208,7 @@ struct BeanLibraryView: View {
         }
       }
       .accessibilityIdentifier("beans.filter.status")
-      FilterMenu(title: "Order", value: active.sort.title) {
+      FilterMenu(title: "Order", value: active.sort == .recent ? "Newest" : active.sort.title) {
         Picker("Order", selection: $sortChoice) {
           ForEach(BeanSort.allCases) { Text($0.title).tag($0.rawValue) }
         }
@@ -223,7 +223,7 @@ struct BeanLibraryView: View {
 
   /// The quickest way in: straight into the AI flow (barcode, QR, both sides of the bag).
   private var aiCallout: some View {
-    SteelButton(title: "Use AI for adding your beans") {
+    SteelButton(title: "Scan a bag with AI") {
       captureStart = .aiFlow
     }
     .accessibilityHint(
@@ -325,7 +325,8 @@ private struct BeanRow: View {
       if !bean.subtitle.isEmpty {
         Text(bean.subtitle).font(.footnote).foregroundStyle(DS.ink2)
       }
-      Text(BeanText.freshnessLine(bean)).font(DS.Font.mono(.footnote)).foregroundStyle(DS.ink2)
+      Label(BeanText.freshnessLine(bean), systemImage: "clock")
+        .font(.subheadline.weight(.medium)).foregroundStyle(DS.signal)
       HStack(spacing: DS.Space.sm) {
         Text(BeanText.stockLine(bean, units: units)).font(DS.Font.mono(.footnote))
           .foregroundStyle(

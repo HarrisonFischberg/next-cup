@@ -33,14 +33,22 @@ enum BrewYield: String, CaseIterable {
     }
   }
 
-  /// "12 oz": the coffee a brew makes (its water less what the grounds keep) in this
+  /// "12 oz": the amount in the cup, including espresso output in this
   /// unit, the way the amount wheel reads it. Nil without both dose and water.
   func amountText(doseG: Double?, waterG: Double?) -> String? {
-    guard let doseG, let waterG else { return nil }
-    let amount = (waterG - BrewMath.absorption * doseG) / millilitres
+    guard let doseG, let waterG, let cup = BrewMath.cupG(waterG: waterG, doseG: doseG) else {
+      return nil
+    }
+    let amount = cup / millilitres
     guard amount > 0 else { return nil }
     let digits = self == .cups ? 0...1 : 0...0
     return "\(amount.formatted(.number.precision(.fractionLength(digits)))) \(title)"
+  }
+
+  /// Project the same scaled batch used by the timer onto the available wheel stops.
+  func nearestCup(for batch: ScalableRecipe) -> Double? {
+    guard let cup = BrewMath.cupG(waterG: batch.totalWaterG, doseG: batch.doseG) else { return nil }
+    return nearest(toMillilitres: cup)
   }
 
   /// The wheel's amount nearest to `ml`, for keeping the amount when the unit changes.

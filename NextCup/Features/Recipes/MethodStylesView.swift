@@ -45,8 +45,10 @@ struct MethodStylesView: View {
           VStack(alignment: .leading, spacing: DS.Space.xs) {
             Text("Pick a style").font(DS.Font.display).foregroundStyle(DS.ink)
               .dynamicTypeSize(...DS.displayCap).accessibilityAddTraits(.isHeader)
-            Text("\(styles.count) ways to brew on the \(method.name)")
-              .font(.subheadline).foregroundStyle(DS.ink2)
+            if !styles.isEmpty {
+              Text(styles.count == 1 ? "1 recipe" : "\(styles.count) recipes")
+                .font(.subheadline).foregroundStyle(DS.ink2)
+            }
           }
           if styles.isEmpty {
             EmptyState(
@@ -119,7 +121,7 @@ struct MethodStylesView: View {
           .frame(width: 44, height: 44).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 2) {
           Text("Your Style").font(DS.Font.headline).foregroundStyle(DS.ink)
-          Text("Build your own, with nothing pre-set.").font(.subheadline).foregroundStyle(DS.ink2)
+          Text("Start with a blank recipe.").font(.subheadline).foregroundStyle(DS.ink2)
         }
         Spacer(minLength: 0)
       }
@@ -134,12 +136,25 @@ struct MethodStylesView: View {
 
   /// One style as its own card, numbered; the whole card opens its Start brew page.
   private func card(_ recipe: Recipe, number: Int) -> some View {
-    HStack(alignment: .top, spacing: DS.Space.md) {
-      Text("\(number)").font(DS.Font.mono(.headline, .bold)).foregroundStyle(DS.onSignal)
-        .frame(width: DS.Size.minTap, height: DS.Size.minTap)
-        .background(DS.signal, in: Circle())
-        .accessibilityLabel("Style \(number)")
-      cardText(recipe)
+    VStack(alignment: .leading, spacing: DS.Space.sm) {
+      HStack(alignment: .firstTextBaseline, spacing: DS.Space.sm) {
+        Text(String(format: "%02d", number))
+          .font(DS.Font.mono(.subheadline, .bold)).foregroundStyle(DS.accent)
+          .accessibilityLabel("Style \(number)")
+        Text(recipe.name.dsTitle).font(DS.Font.headline).foregroundStyle(DS.ink)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+          .foregroundStyle(DS.ink2).accessibilityHidden(true)
+      }
+      if let credit = recipe.credit, !credit.isEmpty {
+        Text("By \(credit)").font(.subheadline.weight(.medium)).foregroundStyle(DS.accent)
+      }
+      if let note = recipe.tuningNote, !note.isEmpty {
+        Text(note).font(.subheadline).foregroundStyle(DS.ink2).fixedSize(
+          horizontal: false, vertical: true)
+      }
+      Hairline().opacity(0.5)
+      RecipeMeasures(recipe: recipe, units: units)
     }
     .padding(DS.Space.lg)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,37 +162,49 @@ struct MethodStylesView: View {
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
   }
+}
 
-  private func cardText(_ recipe: Recipe) -> some View {
-    VStack(alignment: .leading, spacing: DS.Space.sm) {
-      HStack(alignment: .firstTextBaseline) {
-        Text(recipe.name.dsTitle).font(DS.Font.headline).foregroundStyle(DS.ink)
-        Spacer(minLength: DS.Space.sm)
-        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-          .foregroundStyle(DS.ink2).accessibilityHidden(true)
-      }
-      if let credit = recipe.credit, !credit.isEmpty {
-        Text("By \(credit)").font(.subheadline.weight(.medium)).foregroundStyle(DS.signal)
-      }
-      if let note = recipe.tuningNote, !note.isEmpty {
-        Text(note).font(.subheadline).foregroundStyle(DS.ink2).lineLimit(3)
-      }
-      Text(details(recipe)).font(DS.Font.mono(.footnote)).foregroundStyle(DS.ink)
-    }
-  }
+/// Keep the same measures in the same order when comparing recipes across both lists.
+struct RecipeMeasures: View {
+  let recipe: Recipe
+  let units: UnitPreferences
+  @ScaledMetric(relativeTo: .caption) private var minimumWidth: CGFloat = 54
 
-  private func details(_ recipe: Recipe) -> String {
-    var parts = [
-      "\(RecipeFormat.weight(recipe.doseG, units)) : \(RecipeFormat.weight(recipe.waterG, units))"
+  private var figures: [(label: String, value: String)] {
+    var values = [
+      (label: "Dose", value: RecipeFormat.weight(recipe.doseG, units)),
+      (label: "Water", value: RecipeFormat.weight(recipe.waterG, units)),
     ]
     if let ratio = BrewMath.ratioLabel(
       BrewMath.ratio(
         doseG: recipe.doseG, waterG: recipe.waterG, iceG: recipe.includesIce ? recipe.iceG : nil))
     {
-      parts.append(ratio)
+      values.append(("Ratio", ratio))
     }
-    if let tempC = recipe.tempC { parts.append(RecipeFormat.temperature(tempC, units)) }
-    if let seconds = recipe.totalTimeS { parts.append(RecipeFormat.clock(seconds)) }
-    return parts.joined(separator: "  ·  ")
+    if let tempC = recipe.tempC {
+      values.append(("Temp", RecipeFormat.temperature(tempC, units)))
+    }
+    if let seconds = recipe.totalTimeS { values.append(("Time", RecipeFormat.clock(seconds))) }
+    return values
+  }
+
+  var body: some View {
+    LazyVGrid(
+      columns: [
+        GridItem(.adaptive(minimum: minimumWidth), spacing: DS.Space.xs, alignment: .leading)
+      ],
+      alignment: .leading, spacing: DS.Space.sm
+    ) {
+      ForEach(figures, id: \.label) { item in
+        VStack(alignment: .leading, spacing: 2) {
+          Text(item.label).font(.caption).foregroundStyle(DS.ink2)
+          Text(item.value).font(DS.Font.mono(.footnote, .semibold)).foregroundStyle(DS.ink)
+            .lineLimit(1).minimumScaleFactor(0.75)
+        }
+      }
+    }
+    // One spoken line: a card that combines its children drops the cells of a lazy grid.
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(figures.map { "\($0.label) \($0.value)" }.joined(separator: ", "))
   }
 }

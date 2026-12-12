@@ -220,7 +220,7 @@ struct TasteView: View {
   }
 
   private var taste: some View {
-    VStack(alignment: .leading, spacing: DS.Space.xl) {
+    VStack(alignment: .leading, spacing: DS.Space.md) {
       LoopStrip(
         at: .taste,
         detail: "Brewed at \(brew.date.formatted(date: .omitted, time: .shortened)).")
@@ -244,7 +244,7 @@ struct TasteView: View {
                 .foregroundStyle(on ? DS.signal : DS.line)
             }
             .padding(.horizontal, DS.Space.lg).frame(minHeight: 64).contentShape(Rectangle())
-            .background(on ? DS.signal.opacity(0.08) : .clear)
+            .background(on ? DS.kraft : .clear)
           }
           .buttonStyle(PressableStyle())
           .accessibilityAddTraits(on ? .isSelected : [])

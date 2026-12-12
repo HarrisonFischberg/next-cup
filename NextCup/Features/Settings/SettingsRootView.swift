@@ -35,6 +35,18 @@ struct SettingsRootView: View {
   private var list: some View {
     List {
       Section {
+        NavigationLink {
+          PrivacySummaryView()
+        } label: {
+          Text("What stays on this iPhone").font(DS.Font.headline).foregroundStyle(DS.ink)
+            .frame(minHeight: DS.Size.control, alignment: .leading)
+        }
+        .listRowBackground(DS.paper)
+        .accessibilityIdentifier("settings.privacy")
+      } header: {
+        Text("Privacy")
+      }
+      Section {
         Picker("Appearance", selection: $appearance) {
           ForEach(AppearanceMode.allCases) { Text($0.title).tag($0.rawValue) }
         }
@@ -149,18 +161,6 @@ struct SettingsRootView: View {
       } header: {
         Text("Data")
       }
-      Section {
-        NavigationLink {
-          PrivacySummaryView()
-        } label: {
-          Text("What stays on this iPhone").font(DS.Font.headline).foregroundStyle(DS.ink)
-            .frame(minHeight: DS.Size.control, alignment: .leading)
-        }
-        .listRowBackground(DS.paper)
-        .accessibilityIdentifier("settings.privacy")
-      } header: {
-        Text("Privacy")
-      }
       SendDebugLogsSection()
       Section {
         LabeledContent("Version", value: appVersion)
@@ -188,18 +188,22 @@ struct PrivacySummaryView: View {
 
   var body: some View {
     List {
-      Section {
+      Section("On this iPhone") {
         row("Your brews, beans, recipes and photos are stored only on this iPhone.")
         row("There is no account, no analytics, no advertising and no server of ours.")
         row("Photos are saved without location or camera metadata.")
+      }
+      Section("AI requests") {
         row(
           "With no AI key, AI features use Apple's on-device model where it is available, "
             + "and nothing leaves your iPhone."
         )
         row(
-          "With your own OpenAI or Anthropic key, a request goes straight to that provider "
-            + "only after you accept its notice and tap."
+          "With your own OpenAI or Anthropic key, requests go directly to that provider "
+            + "after you accept its notice. If automatic suggestions are on, saving a review of your latest brew can send a request without another prompt. Change this in Settings → AI."
         )
+      }
+      Section("Maps and bag scans") {
         row(
           "Roaster search sends your search to Apple Maps, and a barcode scan sends only the "
             + "barcode number to Open Food Facts."
@@ -208,6 +212,8 @@ struct PrivacySummaryView: View {
           "Scanning a QR code on a bag opens its link once to read the coffee's page, "
             + "like a browser would, without cookies."
         )
+      }
+      Section("Your controls") {
         row("Export your data or delete all of it under Settings → Your data.")
       }
       Section {
