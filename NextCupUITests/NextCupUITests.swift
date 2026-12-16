@@ -152,6 +152,44 @@ final class NextCupUITests: XCTestCase {
   }
 
   @MainActor
+  func testRecipeHeaderOrderAndLayout() {
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-inMemoryStore", "-appStyle", "sundayStudio", "-resetNavigationState", "-resetDraft",
+      "-units.temperature", "fahrenheit",
+    ]
+    app.launch()
+    XCTAssertTrue(element(app, "tab.root.journal").waitForExistence(timeout: 15))
+    app.tabBars.buttons["Brew"].tap()
+    let method = element(app, "brew.method.Switchable immersion dripper")
+    XCTAssertTrue(method.waitForExistence(timeout: 5))
+    scrollUntilHittable(method, in: app)
+    method.tap()
+    let recipe = element(app, "style.2")
+    XCTAssertTrue(recipe.waitForExistence(timeout: 5))
+    scrollUntilHittable(recipe, in: app)
+    recipe.tap()
+    let fields = ["Dose", "Temperature", "Water", "Time", "Ratio"]
+    var previous = CGRect.null
+    for field in fields {
+      let metric = element(app, "recipe." + field.lowercased())
+      XCTAssertTrue(metric.waitForExistence(timeout: 5), field)
+      XCTAssertTrue(metric.label.contains(field), metric.label)
+      let frame = metric.frame
+      XCTAssertGreaterThan(frame.width, 0)
+      XCTAssertGreaterThanOrEqual(frame.minX, 0)
+      XCTAssertLessThanOrEqual(frame.maxX, app.frame.width)
+      XCTAssertTrue(
+        previous.isNull || frame.minY >= previous.maxY
+          || (frame.minY == previous.minY && frame.minX >= previous.maxX), field)
+      previous = frame
+    }
+    let image = XCTAttachment(screenshot: app.screenshot())
+    image.lifetime = .keepAlways
+    add(image)
+  }
+
+  @MainActor
   func testRecipeLibraryGroupsSearchesAndScales() {
     let app = launch()
     XCTAssertTrue(element(app, "tab.root.journal").waitForExistence(timeout: 10))
@@ -178,7 +216,10 @@ final class NextCupUITests: XCTestCase {
     let water = element(app, "recipe.water")
     XCTAssertTrue(water.waitForExistence(timeout: 5))
     XCTAssertTrue(water.label.contains("250"), "unscaled water is 250 g, got \(water.label)")
+    let headerDose = element(app, "recipe.dose")
+    XCTAssertTrue(headerDose.label.contains("15 g"))
     app.buttons["Increase Dose"].tap()  // 15 g to 15.5 g: 250 g x 15.5 / 15 = 258 g
+    XCTAssertTrue(headerDose.label.contains("15.5 g"))
     XCTAssertTrue(water.label.contains("258"), "scaled water is 258 g, got \(water.label)")
     XCTAssertTrue(element(app, "recipe.dose.reset").exists)
     element(app, "recipe.dose.reset").tap()

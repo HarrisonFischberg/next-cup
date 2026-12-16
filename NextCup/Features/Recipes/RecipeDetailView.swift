@@ -636,46 +636,59 @@ private struct RecipeDetailContent: View {
       BrewMath.ratio(
         doseG: current.doseG, waterG: current.waterG,
         iceG: current.includesIce ? current.iceG : nil))
-    var figures: [(id: String, label: String, value: String)] = [
-      (
-        "recipe.water", current.includesIce ? "Hot water" : "Water",
-        RecipeFormat.weight(current.waterG, units)
-      )
+    let temperature = (tuning?.tempC ?? recipe.tempC).map { RecipeFormat.temperature($0, units) }
+    let time = recipe.totalTimeS.map {
+      RecipeFormat.clock(
+        RecipeTiming.scaled($0, by: recipe.timingFactor(doseG: doseG, tuning: tuning)))
+    }
+    var figures: [BrewFigure] = [
+      ("recipe.dose", "Dose", RecipeFormat.weight(current.doseG, units)),
+      ("recipe.temperature", "Temperature", temperature ?? "—"),
+      ("recipe.water", current.includesIce ? "Hot water" : "Water",
+       RecipeFormat.weight(current.waterG, units)),
+      ("recipe.time", "Time", time ?? "—"),
+      ("recipe.ratio", "Ratio", ratio ?? "—"),
     ]
     if current.includesIce, let ice = current.iceG {
       figures.append(("recipe.ice", "Ice", RecipeFormat.weight(ice, units)))
     }
-    if let ratio { figures.append(("recipe.ratio", "Ratio", ratio)) }
-    if let tempC = tuning?.tempC ?? recipe.tempC {
-      figures.append(
-        ("recipe.temperature", "Temperature", RecipeFormat.temperature(tempC, units)))
-    }
-    if let seconds = recipe.totalTimeS {
-      figures.append(
-        (
-          "recipe.time", "Time",
-          RecipeFormat.clock(
-            RecipeTiming.scaled(seconds, by: recipe.timingFactor(doseG: doseG, tuning: tuning)))
-        ))
-    }
-    let columns = [
-      GridItem(
-        .adaptive(minimum: dts.isAccessibilitySize ? 140 : 72), spacing: DS.Space.sm,
-        alignment: .topLeading)
-    ]
-    return LazyVGrid(columns: columns, alignment: .leading, spacing: DS.Space.sm) {
-      ForEach(figures, id: \.id) { figure in
-        VStack(alignment: .leading, spacing: 0) {
-          Text(figure.label).font(.caption.weight(.medium)).foregroundStyle(
-            DS.onKraft.opacity(0.85))
-          Text(figure.value).font(DS.Font.data).foregroundStyle(DS.onKraft)
-            .lineLimit(1).minimumScaleFactor(0.7)
+    // Give each pair its natural width before wrapping into balanced rows.
+    return ViewThatFits(in: .horizontal) {
+      HStack(alignment: .top, spacing: 0) {
+        ForEach(figures, id: \.id) { figure in
+          if figure.id != "recipe.dose" { Spacer(minLength: DS.Space.sm) }
+          brewFigure(figure).fixedSize()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(figure.id)
+      }
+      figureGrid(figures, columns: 3)
+      figureGrid(figures, columns: 2)
+      VStack(alignment: .leading, spacing: DS.Space.sm) {
+        ForEach(figures, id: \.id) { figure in brewFigure(figure) }
       }
     }
+  }
+
+  private typealias BrewFigure = (id: String, label: String, value: String)
+
+  private func figureGrid(_ figures: [BrewFigure], columns: Int) -> some View {
+    Grid(alignment: .topLeading, horizontalSpacing: DS.Space.lg, verticalSpacing: DS.Space.sm) {
+      ForEach(Array(stride(from: 0, to: figures.count, by: columns)), id: \.self) { start in
+        GridRow {
+          ForEach(figures[start...].prefix(columns), id: \.id) { figure in
+            brewFigure(figure).fixedSize()
+          }
+        }
+      }
+    }
+  }
+
+  private func brewFigure(_ figure: BrewFigure) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(figure.label).font(.caption.weight(.medium)).foregroundStyle(DS.onKraft.opacity(0.85))
+      Text(figure.value).font(DS.Font.data).foregroundStyle(DS.onKraft)
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier(figure.id)
   }
 
   /// The steps as one card of rows: time, step, the pour target and the first line of
