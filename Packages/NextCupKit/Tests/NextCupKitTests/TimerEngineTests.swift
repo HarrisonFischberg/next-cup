@@ -68,6 +68,24 @@ private func makePlan() throws -> TimerPlan {
     }
   }
 
+  @Test func decodingValidatesAndOrdersPersistedSteps() throws {
+    struct SavedPlan: Encodable {
+      var steps: [TimerStep]
+      let totalDurationS = 60
+    }
+    func decode(_ offsets: [Int]) throws -> TimerPlan {
+      let steps = offsets.map { TimerStep(order: $0, label: "Pour", startOffsetS: $0) }
+      let data = try JSONEncoder().encode(SavedPlan(steps: steps))
+      return try JSONDecoder().decode(TimerPlan.self, from: data)
+    }
+
+    #expect(throws: TimerPlanError.noSteps) { try decode([]) }
+    #expect(throws: TimerPlanError.negativeOffset) { try decode([0, -1]) }
+    #expect(throws: TimerPlanError.totalNotAfterLastStep) { try decode([0, 60]) }
+    let sorted = try decode([30, 0])
+    #expect(sorted.steps.map(\.startOffsetS) == [0, 30])
+  }
+
   @Test func sortsStepsByOffset() throws {
     let plan = try TimerPlan(
       steps: [
@@ -335,6 +353,13 @@ private func makePlan() throws -> TimerPlan {
     #expect(restored.state().elapsedS == 12)
 
     let defaults = try #require(UserDefaults(suiteName: suite))
+    let emptyPlan = """
+      {"plan":{"steps":[],"totalDurationS":60},"startedAt":0,"pauses":[],"skippedS":0,"endedEarly":false}
+      """
+    defaults.set(Data(emptyPlan.utf8), forKey: "snapshot")
+    #expect(store.load() == nil)
+    #expect(defaults.data(forKey: "snapshot") == nil)
+
     defaults.set(Data("not json".utf8), forKey: "snapshot")
     #expect(store.load() == nil)
     #expect(defaults.data(forKey: "snapshot") == nil)

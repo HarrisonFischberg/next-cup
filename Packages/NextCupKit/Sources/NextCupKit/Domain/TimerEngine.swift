@@ -41,6 +41,14 @@ public struct TimerPlan: Codable, Equatable, Sendable {
   public let steps: [TimerStep]
   public let totalDurationS: Int
 
+  // Restored plans must meet the same invariants as newly created plans.
+  public init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    try self.init(
+      steps: values.decode([TimerStep].self, forKey: .steps),
+      totalDurationS: values.decode(Int.self, forKey: .totalDurationS))
+  }
+
   public init(steps: [TimerStep], totalDurationS: Int) throws {
     guard !steps.isEmpty else { throw TimerPlanError.noSteps }
     let ordered = steps.sorted { ($0.startOffsetS, $0.order) < ($1.startOffsetS, $1.order) }
