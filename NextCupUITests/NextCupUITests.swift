@@ -169,7 +169,7 @@ final class NextCupUITests: XCTestCase {
     XCTAssertTrue(recipe.waitForExistence(timeout: 5))
     scrollUntilHittable(recipe, in: app)
     recipe.tap()
-    let fields = ["Dose", "Temperature", "Water", "Time", "Ratio"]
+    let fields = ["Dose", "Temperature", "Water", "Time", "Ratio", "Grind"]
     var previous = CGRect.null
     for field in fields {
       let metric = element(app, "recipe." + field.lowercased())

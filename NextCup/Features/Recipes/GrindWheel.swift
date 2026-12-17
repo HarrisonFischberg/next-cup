@@ -19,7 +19,7 @@ struct GrindWheel: View {
     return [""] + (offWheel ? [typed] : []) + stops
   }
 
-  private var unit: String? {
+  static func unit(for guide: GrinderGuide?) -> String? {
     switch guide?.notation {
     case "clicks": "clicks"
     case "rotations": "turns"
@@ -34,6 +34,6 @@ struct GrindWheel: View {
       selection: Binding(
         get: { GrinderGuide.setting(setting, in: stops) ?? "" },
         set: { setting = $0 }),
-      unit: unit, identifier: identifier)
+      unit: Self.unit(for: guide), identifier: identifier)
   }
 }
