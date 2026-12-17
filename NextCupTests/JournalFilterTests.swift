@@ -68,6 +68,50 @@ struct JournalFilterTests {
     #expect(JournalFilter(search: "zzzz").isNarrowing)
   }
 
+  @Test("search follows the recipe name shown on the card after unlinking")
+  func snapshotSearch() throws {
+    let h = try Harness()
+    let recipe = Recipe(name: "Sunday bloom", doseG: 15, waterG: 250)
+    h.container.mainContext.insert(recipe)
+    let brew = h.brews[0]
+    brew.recipe = recipe
+    brew.snapshotRecipe()
+    recipe.name = "Current blend"
+    let filter = JournalFilter(search: "  sunday ")
+    #expect(filter.apply(to: h.brews).isEmpty)
+    #expect(JournalFilter(search: "current").apply(to: h.brews).count == 1)
+    brew.recipe = nil
+    #expect(filter.apply(to: h.brews).map(\.id) == [brew.id])
+    brew.recipeSnapshotJSON = Data([0xff])
+    #expect(filter.apply(to: h.brews).isEmpty)
+  }
+
+  @Test("journal finds a deleted recipe after reopening the store")
+  func deletedRecipeSearch() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appendingPathComponent("journal.store")
+    do {
+      let container = try NextCupContainer.make(url: url)
+      let context = container.mainContext
+      let recipe = Recipe(name: "Sunday bloom", doseG: 15, waterG: 250)
+      let brew = Brew(date: .now)
+      context.insert(recipe)
+      context.insert(brew)
+      brew.recipe = recipe
+      brew.snapshotRecipe()
+      try context.save()
+      context.delete(recipe)
+      try context.save()
+    }
+    let reopened = try NextCupContainer.make(url: url)
+    let brews = try reopened.mainContext.fetch(FetchDescriptor<Brew>())
+    #expect(brews.count == 1)
+    #expect(brews.first?.recipe == nil)
+    #expect(JournalFilter(search: "sunday").apply(to: brews).count == 1)
+  }
+
   @Test("method and bean filters combine with search")
   func filters() throws {
     let h = try Harness()

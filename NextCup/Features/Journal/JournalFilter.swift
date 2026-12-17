@@ -29,7 +29,8 @@ struct JournalFilter: Equatable {
   var isNarrowing: Bool { methodID != nil || beanName != nil || !term.isEmpty }
 
   func apply(to brews: [Brew]) -> [Brew] {
-    let kept = brews.filter(matches)
+    let query = term
+    let kept = brews.filter { matches($0, term: query) }
     switch sort {
     case .newest: return kept.sorted { $0.date > $1.date }
     case .oldest: return kept.sorted { $0.date < $1.date }
@@ -41,7 +42,7 @@ struct JournalFilter: Equatable {
     }
   }
 
-  private func matches(_ brew: Brew) -> Bool {
+  private func matches(_ brew: Brew, term: String) -> Bool {
     if let methodID, brew.method?.id != methodID { return false }
     if let beanName, !brew.beanNames.contains(beanName) { return false }
     guard !term.isEmpty else { return true }
@@ -50,7 +51,9 @@ struct JournalFilter: Equatable {
     ]
     fields += brew.verdicts.map(\.rawValue)
     fields += brew.beanNames
-    return fields.contains { $0?.localizedStandardContains(term) == true }
+    if fields.contains(where: { $0?.localizedStandardContains(term) == true }) { return true }
+    // Match the card after recipe deletion. Only decode a snapshot as a last resort.
+    return brew.recipe == nil && brew.recipeSnapshot?.name.localizedStandardContains(term) == true
   }
 }
 
