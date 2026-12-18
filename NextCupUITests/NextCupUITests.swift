@@ -168,11 +168,14 @@ final class NextCupUITests: XCTestCase {
     let recipe = element(app, "style.2")
     XCTAssertTrue(recipe.waitForExistence(timeout: 5))
     scrollUntilHittable(recipe, in: app)
+    XCTAssertTrue(recipe.label.range(of: "Dose .*Grind .*Water .*Temp .*Time ", options: .regularExpression) != nil, recipe.label)
+    XCTAssertFalse(recipe.label.contains("Ratio"), recipe.label)
     recipe.tap()
-    let fields = ["Dose", "Temperature", "Water", "Time", "Ratio"]
+    let fields = ["Dose", "Grind", "Water", "Temp", "Time", "Ratio"]
     var previous = CGRect.null
     for field in fields {
-      let metric = element(app, "recipe." + field.lowercased())
+      let key = field == "Temp" ? "temperature" : field.lowercased()
+      let metric = element(app, "recipe." + key)
       XCTAssertTrue(metric.waitForExistence(timeout: 5), field)
       XCTAssertTrue(metric.label.contains(field), metric.label)
       let frame = metric.frame

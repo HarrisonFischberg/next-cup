@@ -69,7 +69,7 @@ struct RecipeCreateAIView: View {
           .accessibilityIdentifier("recipe.create.grinder")
           if grinderChoice == Self.otherTag {
             TextField("Grinder name, e.g. Comandante C40", text: $otherGrinder)
-              .textInputAutocapitalization(.words).autocorrectionDisabled()
+              .textInputAutocapitalization(.words)
               .focused($typing).frame(minHeight: DS.Size.control)
               .accessibilityIdentifier("recipe.create.grinderName")
           }

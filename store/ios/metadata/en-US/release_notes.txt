@@ -1,1 +1,1 @@
-Journal search now finds past brews by the saved recipe name even after you delete the recipe.
+Recipe cards now show grind next to dose. Open a recipe to see the same settings in the same order, with ratio at the end. The grind value updates as you adjust it. Autocorrect is back in text fields.
