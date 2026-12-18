@@ -650,12 +650,12 @@ private struct RecipeDetailContent: View {
     }
     var figures: [BrewFigure] = [
       ("recipe.dose", "Dose", RecipeFormat.weight(current.doseG, units)),
-      ("recipe.temperature", "Temperature", temperature ?? "—"),
+      ("recipe.grind", "Grind", grindLabel),
       ("recipe.water", current.includesIce ? "Hot water" : "Water",
        RecipeFormat.weight(current.waterG, units)),
+      ("recipe.temperature", "Temp", temperature ?? "—"),
       ("recipe.time", "Time", time ?? "—"),
       ("recipe.ratio", "Ratio", ratio ?? "—"),
-      ("recipe.grind", "Grind", grindLabel),
     ]
     if current.includesIce, let ice = current.iceG {
       figures.append(("recipe.ice", "Ice", RecipeFormat.weight(ice, units)))

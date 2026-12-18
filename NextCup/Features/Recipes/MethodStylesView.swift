@@ -171,21 +171,14 @@ struct RecipeMeasures: View {
   @ScaledMetric(relativeTo: .caption) private var minimumWidth: CGFloat = 54
 
   private var figures: [(label: String, value: String)] {
-    var values = [
-      (label: "Dose", value: RecipeFormat.weight(recipe.doseG, units)),
-      (label: "Water", value: RecipeFormat.weight(recipe.waterG, units)),
+    let grind = recipe.grindSetting?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return [
+      ("Dose", RecipeFormat.weight(recipe.doseG, units)),
+      ("Grind", grind.isEmpty ? "—" : grind),
+      ("Water", RecipeFormat.weight(recipe.waterG, units)),
+      ("Temp", recipe.tempC.map { RecipeFormat.temperature($0, units) } ?? "—"),
+      ("Time", recipe.totalTimeS.map { RecipeFormat.clock($0) } ?? "—"),
     ]
-    if let ratio = BrewMath.ratioLabel(
-      BrewMath.ratio(
-        doseG: recipe.doseG, waterG: recipe.waterG, iceG: recipe.includesIce ? recipe.iceG : nil))
-    {
-      values.append(("Ratio", ratio))
-    }
-    if let tempC = recipe.tempC {
-      values.append(("Temp", RecipeFormat.temperature(tempC, units)))
-    }
-    if let seconds = recipe.totalTimeS { values.append(("Time", RecipeFormat.clock(seconds))) }
-    return values
   }
 
   var body: some View {
