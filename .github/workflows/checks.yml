@@ -1,0 +1,28 @@
+name: iOS checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test core package
+        run: swift test --package-path Packages/NextCupKit
+      - name: Build app and run unit tests
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -er '
+            [.devices | to_entries[] | select(.key | contains("iOS-27-")) |
+              .value[] | select(.name | startswith("iPhone"))] |
+              sort_by(.name) | first.udid')
+          xcodebuild -project "NextCup.xcodeproj" -scheme NextCup \
+            -destination "platform=iOS Simulator,id=$device" \
+            -parallel-testing-enabled NO -only-testing:NextCupTests test

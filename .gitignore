@@ -14,8 +14,7 @@ ralph/logs/
 xcuserdata/
 *.xcuserstate
 
-# Loop screenshots stay on the Mac; they made every clone slow.
-ralph/screenshots/
+
 .env.qa.local
 !.env.qa.example
 qa/results/
@@ -29,3 +28,10 @@ fastlane/test_output/
 *.jks
 *.keystore
 play-*.json
+
+# Local simulator captures and review evidence
+/docs/design/**/*.png
+/docs/design/**/*.jpg
+/docs/design/**/.capture
+/docs/app-store/raw/
+/ralph/screenshots/
