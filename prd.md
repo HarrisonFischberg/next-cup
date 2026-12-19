@@ -13,7 +13,7 @@ into the next recipe.
 
 ## Decisions from intake
 
-- Platform: iPhone only, native SwiftUI, SwiftData on device, iOS 27 minimum (blueprint §1). Light and dark, both fully supported.
+- Platform: iPhone only, native SwiftUI, SwiftData on device, iOS 27 minimum (matches NextCup.xcodeproj and Packages/NextCupKit/Package.swift). Light and dark, both fully supported.
 - AI: bring-your-own OpenAI or Anthropic key held in the Keychain, per-feature model selection, calls direct from the device, no backend (ASSUMED). No AI call until a key is added; disclosure before the first call.
 - Offline: logging, notes, photos, recipes, and history work offline. AI requests queue with visible status. Imported recipes are cached.
 - Approval stops: reference comparison (done), blueprint (this), design pick, repo creation (done).

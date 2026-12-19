@@ -1,0 +1,43 @@
+name: iOS checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test core package
+        run: swift test --package-path Packages/NextCupKit
+      - name: Build app and unit tests
+        timeout-minutes: 20
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -er '
+            [.devices | to_entries[] | select(.key | contains("iOS-27-")) |
+              .value[] | select(.name | startswith("iPhone"))] |
+              sort_by(.name) | first.udid')
+          echo "SIMULATOR_ID=$device" >> "$GITHUB_ENV"
+          # Keep the simulator off during compilation to reduce peak memory.
+          xcodebuild -project "NextCup.xcodeproj" -scheme NextCup \
+            -destination "platform=iOS Simulator,id=$device" \
+            -jobs 2 COMPILER_INDEX_STORE_ENABLE=NO \
+            SWIFT_COMPILATION_MODE=wholemodule SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            -only-testing:NextCupTests build-for-testing
+      - name: Boot iPhone simulator
+        timeout-minutes: 10
+        run: xcrun simctl bootstatus "$SIMULATOR_ID" -b
+      - name: Run app unit tests
+        timeout-minutes: 20
+        run: |
+          xcodebuild -project "NextCup.xcodeproj" -scheme NextCup \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 360 \
+            -parallel-testing-enabled NO -only-testing:NextCupTests test-without-building
