@@ -43,7 +43,10 @@ struct JournalListView: View {
   }
 
   /// Every saved brew except the one waiting out its Undo window.
-  private var logged: [Brew] { brews.filter { $0.id != pendingDelete } }
+  private var logged: [Brew] {
+    guard let pendingDelete else { return brews }
+    return brews.filter { $0.id != pendingDelete }
+  }
 
   /// A remembered method or bean that no longer exists is ignored, so an old
   /// choice can never leave the journal looking empty.
@@ -59,9 +62,9 @@ struct JournalListView: View {
   var body: some View {
     // Computed once per update: each pass walks every brew and its beans.
     let logged = self.logged
-    let beanNames = Set(logged.flatMap(\.beanNames)).sorted()
+    let beanNames = Set(logged.lazy.flatMap(\.beanNames)).sorted()
     let filter = filter(beanNames: beanNames)
-    let shown = filter.apply(to: logged)
+    let shown = filter.apply(to: logged, alreadyNewestFirst: true)
     Group {
       if logged.isEmpty {
         ScrollView {

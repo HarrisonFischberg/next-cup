@@ -57,6 +57,18 @@ struct JournalFilterTests {
     #expect(!JournalFilter().isNarrowing)
   }
 
+  @Test("reusing query order preserves all filters and sort choices")
+  func queryOrder() throws {
+    let h = try Harness()
+    for sort in JournalSort.allCases {
+      for search in ["", "  ", "guji", "sweet", "missing"] {
+        let filter = JournalFilter(search: search, sort: sort)
+        let result = filter.apply(to: h.brews, alreadyNewestFirst: true)
+        #expect(result.map(\.id) == filter.apply(to: h.brews).map(\.id))
+      }
+    }
+  }
+
   @Test("search reads notes, method, grind and bean names")
   func search() throws {
     let h = try Harness()

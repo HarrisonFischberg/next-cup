@@ -123,6 +123,18 @@ struct BestSoFarTests {
     #expect(summary.ratedCount == 0)
   }
 
+  @Test func unratedBrewsUpdateLastUsedWithoutChangingTheMean() throws {
+    let summary = BestSoFar.summarize([
+      BrewSample(date: day(5), grindSetting: " 21 "),
+      BrewSample(date: day(1), ratingTenths: 8, grindSetting: "21"),
+      BrewSample(date: day(2), ratingTenths: 0, grindSetting: "21"),
+    ])
+    let entry = try #require(summary.grindHistory.first)
+    #expect(entry.brews == 3)
+    #expect(entry.averageTenths == 8)
+    #expect(entry.lastUsed == day(5))
+  }
+
   @Test func grindHistoryGroupsByGrinderDoseAndSetting() {
     let summary = BestSoFar.summarize([
       BrewSample(date: day(0), ratingTenths: 6, doseG: 15, grindSetting: "21", grinder: "Zed"),
