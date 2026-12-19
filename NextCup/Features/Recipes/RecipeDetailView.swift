@@ -629,7 +629,14 @@ private struct RecipeDetailContent: View {
       .filter { seen.insert(RecipeFormat.weight($0, units, withSymbol: false)).inserted }
   }
 
-  /// The numbers that follow from the dose, in a row on the poster; editing happens below.
+  private var grindLabel: String {
+    let setting = grindSetting.trimmingCharacters(in: .whitespaces)
+    guard !setting.isEmpty else { return "—" }
+    guard let unit = GrindWheel.unit(for: GrinderGuide.find(grinder?.name)) else { return setting }
+    return "\(setting) \(unit)"
+  }
+
+  /// The current brew settings on the poster. Editing happens below.
   private var calculated: some View {
     let current = scaled?.recipe ?? recipe.scalable
     let ratio = BrewMath.ratioLabel(
@@ -643,9 +650,10 @@ private struct RecipeDetailContent: View {
     }
     var figures: [BrewFigure] = [
       ("recipe.dose", "Dose", RecipeFormat.weight(current.doseG, units)),
-      ("recipe.temperature", "Temperature", temperature ?? "—"),
+      ("recipe.grind", "Grind", grindLabel),
       ("recipe.water", current.includesIce ? "Hot water" : "Water",
        RecipeFormat.weight(current.waterG, units)),
+      ("recipe.temperature", "Temp", temperature ?? "—"),
       ("recipe.time", "Time", time ?? "—"),
       ("recipe.ratio", "Ratio", ratio ?? "—"),
     ]

@@ -193,7 +193,7 @@ struct OnboardingView: View {
       Text("Or pick from the list").font(DS.Font.headline).foregroundStyle(DS.ink)
         .padding(.top, DS.Space.sm)
       TextField("Search roasters and coffees", text: $beanSearch)
-        .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+        .textInputAutocapitalization(.never).submitLabel(.search)
         .padding(.horizontal, DS.Space.md).frame(minHeight: DS.Size.control)
         .glassEffect(
           .regular.tint(DS.paper.opacity(0.6)), in: RoundedRectangle(cornerRadius: DS.controlRadius)

@@ -76,7 +76,6 @@ struct ExploreView: View {
       TextField("Search roasters and coffees", text: $query)
         .focused($searching)
         .submitLabel(.search)
-        .autocorrectionDisabled()
         .accessibilityIdentifier("explore.search")
       if !query.isEmpty {
         Button {
