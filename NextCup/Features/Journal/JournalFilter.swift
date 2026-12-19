@@ -28,9 +28,13 @@ struct JournalFilter: Equatable {
   /// True when something narrows the list, so "no results" can offer a way out.
   var isNarrowing: Bool { methodID != nil || beanName != nil || !term.isEmpty }
 
-  func apply(to brews: [Brew]) -> [Brew] {
+  func apply(to brews: [Brew], alreadyNewestFirst: Bool = false) -> [Brew] {
     let query = term
-    let kept = brews.filter { matches($0, term: query) }
+    let kept =
+      methodID == nil && beanName == nil && query.isEmpty
+      ? brews : brews.filter { matches($0, term: query) }
+    // Filtering preserves the order supplied by the journal's SwiftData query.
+    if sort == .newest && alreadyNewestFirst { return kept }
     switch sort {
     case .newest: return kept.sorted { $0.date > $1.date }
     case .oldest: return kept.sorted { $0.date < $1.date }
@@ -46,12 +50,15 @@ struct JournalFilter: Equatable {
     if let methodID, brew.method?.id != methodID { return false }
     if let beanName, !brew.beanNames.contains(beanName) { return false }
     guard !term.isEmpty else { return true }
-    var fields: [String?] = [
-      brew.notes, brew.method?.name, brew.recipe?.name, brew.grindSetting,
-    ]
-    fields += brew.verdicts.map(\.rawValue)
-    fields += brew.beanNames
-    if fields.contains(where: { $0?.localizedStandardContains(term) == true }) { return true }
+    if brew.notes.localizedStandardContains(term)
+      || brew.method?.name.localizedStandardContains(term) == true
+      || brew.recipe?.name.localizedStandardContains(term) == true
+      || brew.grindSetting?.localizedStandardContains(term) == true
+      || brew.verdicts.contains(where: { $0.rawValue.localizedStandardContains(term) })
+      || brew.beanNames.contains(where: { $0.localizedStandardContains(term) })
+    {
+      return true
+    }
     // Match the card after recipe deletion. Only decode a snapshot as a last resort.
     return brew.recipe == nil && brew.recipeSnapshot?.name.localizedStandardContains(term) == true
   }

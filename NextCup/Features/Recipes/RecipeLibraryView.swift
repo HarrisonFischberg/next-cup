@@ -276,7 +276,7 @@ struct RecipeLibraryView: View {
       Image(systemName: "magnifyingglass").font(.body.weight(.semibold)).foregroundStyle(DS.ink2)
         .accessibilityHidden(true)
       TextField("Search recipes", text: $search).font(.body).foregroundStyle(DS.ink)
-        .submitLabel(.search).autocorrectionDisabled()
+        .submitLabel(.search)
         .accessibilityIdentifier("recipes.search")
       if !search.isEmpty {
         Button {

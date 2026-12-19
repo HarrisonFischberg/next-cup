@@ -76,8 +76,10 @@ final class StartBrewStepperUITests: XCTestCase {
 
     // − / + move the grind one stop from the guide's starting point.
     XCTAssertEqual(grind.value as? String, "20 clicks")
+    XCTAssertTrue(element("recipe.grind").label.contains("20 clicks"))
     app.buttons["recipe.grindSetting.increase"].tap()
     XCTAssertEqual(grind.value as? String, "21 clicks")
+    XCTAssertTrue(element("recipe.grind").label.contains("21 clicks"))
     app.buttons["recipe.grindSetting.decrease"].tap()
     XCTAssertEqual(grind.value as? String, "20 clicks")
 

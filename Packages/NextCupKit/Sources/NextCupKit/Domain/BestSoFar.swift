@@ -63,19 +63,25 @@ public struct BestSoFarSummary: Equatable, Sendable {
 
 public enum BestSoFar {
   public static func summarize(_ samples: [BrewSample]) -> BestSoFarSummary {
-    let rated = samples.filter(\.isRated)
-    let counts = Dictionary(grouping: rated, by: { $0.ratingTenths ?? 0 })
-      .map { RatingCount(tenths: $0.key, brews: $0.value.count) }
-      .sorted { $0.tenths < $1.tenths }
-    let average =
-      rated.isEmpty
-      ? nil : Double(rated.reduce(0) { $0 + ($1.ratingTenths ?? 0) }) / Double(rated.count)
-    let best = rated.max {
-      let (a, b) = ($0.ratingTenths ?? 0, $1.ratingTenths ?? 0)
-      return a == b ? $0.date < $1.date : a < b
+    var histogram: [Int: Int] = [:]
+    var ratedCount = 0
+    var total = 0
+    var best: BrewSample?
+    for sample in samples where sample.isRated {
+      let grade = sample.ratingTenths ?? 0
+      histogram[grade, default: 0] += 1
+      ratedCount += 1
+      total += grade
+      let high = best?.ratingTenths ?? 0
+      if grade > high || (grade == high && sample.date > (best?.date ?? .distantPast)) {
+        best = sample
+      }
     }
+    let counts = histogram.map { RatingCount(tenths: $0.key, brews: $0.value) }
+      .sorted { $0.tenths < $1.tenths }
+    let average = ratedCount == 0 ? nil : Double(total) / Double(ratedCount)
     return BestSoFarSummary(
-      brewCount: samples.count, ratedCount: rated.count, spread: counts,
+      brewCount: samples.count, ratedCount: ratedCount, spread: counts,
       averageTenths: average, best: best, grindHistory: grindHistory(samples))
   }
 
@@ -85,8 +91,25 @@ public enum BestSoFar {
     var setting: String
   }
 
+  // Retain only the totals per setting, even for long brew histories.
+  private struct GrindTotals {
+    var count = 0
+    var rated = 0
+    var sum = 0
+    var latest: Date
+
+    mutating func add(_ sample: BrewSample) {
+      count += 1
+      latest = max(latest, sample.date)
+      if sample.isRated {
+        rated += 1
+        sum += sample.ratingTenths ?? 0
+      }
+    }
+  }
+
   private static func grindHistory(_ samples: [BrewSample]) -> [GrindEntry] {
-    var groups: [Key: [BrewSample]] = [:]
+    var groups: [Key: GrindTotals] = [:]
     for sample in samples {
       let setting = sample.grindSetting?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       guard !setting.isEmpty else { continue }
@@ -94,16 +117,15 @@ public enum BestSoFar {
       let key = Key(
         grinder: grinder?.isEmpty == false ? grinder : nil,
         dose: sample.doseG.map { Int(($0 * 10).rounded()) }, setting: setting)
-      groups[key, default: []].append(sample)
+      groups[key, default: GrindTotals(latest: sample.date)].add(sample)
     }
     let entries = groups.map { key, group -> GrindEntry in
-      let grades = group.compactMap { $0.isRated ? $0.ratingTenths : nil }
       return GrindEntry(
         grinder: key.grinder, doseG: key.dose.map { Double($0) / 10 }, setting: key.setting,
         brews: group.count,
-        averageTenths: grades.isEmpty
-          ? nil : Double(grades.reduce(0, +)) / Double(grades.count),
-        lastUsed: group.map(\.date).max() ?? .distantPast)
+        averageTenths: group.rated == 0
+          ? nil : Double(group.sum) / Double(group.rated),
+        lastUsed: group.latest)
     }
     return entries.sorted { a, b in
       switch (a.grinder, b.grinder) {
