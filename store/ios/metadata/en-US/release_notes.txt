@@ -1,1 +1,1 @@
-Journal search now finds past brews by the saved recipe name even after you delete the recipe.
+Browsing and searching your journal is faster, and brew summaries use less memory with long histories.
