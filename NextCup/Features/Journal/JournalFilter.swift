@@ -43,7 +43,7 @@ struct JournalFilter: Equatable {
   func apply(to brews: [Brew], alreadyNewestFirst: Bool = false) -> [Brew] {
     let query = term
     let kept =
-      methodID == nil && beanName == nil && query.isEmpty
+      activeCount == 0 && query.isEmpty
       ? brews : brews.filter { matches($0, term: query) }
     // Filtering preserves the order supplied by the journal's SwiftData query.
     if sort == .newest && alreadyNewestFirst { return kept }

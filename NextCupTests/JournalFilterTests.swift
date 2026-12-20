@@ -77,6 +77,7 @@ struct JournalFilterTests {
     filter.favoritesOnly = true
     #expect(filter.isNarrowing && filter.activeCount == 2)
     #expect(filter.apply(to: h.brews).map(\.id) == [h.brews[0].id])
+    #expect(filter.apply(to: h.brews, alreadyNewestFirst: true).map(\.id) == [h.brews[0].id])
     filter.methodID = h.press.id
     #expect(filter.apply(to: h.brews).isEmpty)
     #expect(JournalFilter(favoritesOnly: true).apply(to: h.brews).count == 2)
