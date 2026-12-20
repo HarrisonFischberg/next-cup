@@ -327,6 +327,10 @@ private struct BeanRow: View {
       }
       Label(BeanText.freshnessLine(bean), systemImage: "clock")
         .font(.subheadline.weight(.medium)).foregroundStyle(DS.signal)
+      if let grind = BeanText.grindLine(bean) {
+        Text(grind).font(.subheadline.weight(.medium)).foregroundStyle(DS.ink)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       HStack(spacing: DS.Space.sm) {
         Text(BeanText.stockLine(bean, units: units)).font(DS.Font.mono(.footnote))
           .foregroundStyle(
@@ -360,12 +364,64 @@ enum BeanText {
     return "\(state.title)  ·  day \(age)"
   }
 
+  /// Prefer the most recent favorite, balanced cup or 8+ rating. Show the
+  /// actual signal so an unrated fallback is never presented as a success.
+  static func grindLine(_ bean: Bean) -> String? {
+    var latest: Brew?
+    var successful: Brew?
+    for use in bean.brewUses ?? [] {
+      guard let brew = use.brew, !brew.isDraft,
+        let setting = brew.grindSetting,
+        !setting.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      else { continue }
+      if brew.date > (latest?.date ?? .distantPast) { latest = brew }
+      if brew.isFavorite || brew.verdicts.contains(.balanced) || (brew.ratingTenths ?? 0) >= 80,
+        brew.date > (successful?.date ?? .distantPast)
+      {
+        successful = brew
+      }
+    }
+    guard let brew = successful ?? latest, let setting = brew.grindSetting else { return nil }
+    let signal: String?
+    if brew.isFavorite {
+      signal = "Favorite"
+    } else if brew.verdicts.contains(.balanced) {
+      signal = "Balanced"
+    } else if let rating = brew.ratingTenths, rating >= 80 {
+      signal = "\(Rating.text(rating))/10"
+    } else {
+      signal = nil
+    }
+    let label = signal == nil ? "Last grind" : "Grind"
+    return ["\(label) \(setting)", brew.grinder?.name, brew.method?.name, signal]
+      .compactMap { $0 }.joined(separator: " · ")
+  }
+
+  /// Use the median amount taken from this bag per brew, including just
+  /// this bean's share of a blend. Never assume a dose for a new bag.
+  static func cupsLeft(_ bean: Bean) -> (label: String, doseG: Double)? {
+    guard bean.status != .finished, let left = bean.remainingG, left > 0 else { return nil }
+    var doses: [UUID: Double] = [:]
+    for use in bean.brewUses ?? [] {
+      guard let brew = use.brew, !brew.isDraft, use.grams > 0, use.grams.isFinite else { continue }
+      doses[brew.id, default: 0] += use.grams
+    }
+    let amounts = doses.values.sorted()
+    guard !amounts.isEmpty else { return nil }
+    let middle = amounts.count / 2
+    let dose = (amounts[middle] + amounts[(amounts.count - 1) / 2]) / 2
+    guard let count = Int(exactly: (left / dose).rounded(.down)) else { return nil }
+    let label = count == 0 ? "Under 1 cup" : "About \(count) \(count == 1 ? "cup" : "cups")"
+    return (label, dose)
+  }
+
   static func stockLine(_ bean: Bean, units: UnitPreferences) -> String {
     guard let left = bean.remainingG else { return "Amount not tracked" }
+    let estimate = cupsLeft(bean).map { " · " + $0.label } ?? ""
     switch bean.stockLevel {
     case .empty: return "Empty"
-    case .low: return "Low: \(RecipeFormat.weight(left, units)) left"
-    default: return "\(RecipeFormat.weight(left, units)) left"
+    case .low: return "Low: \(RecipeFormat.weight(left, units)) left" + estimate
+    default: return "\(RecipeFormat.weight(left, units)) left" + estimate
     }
   }
 }

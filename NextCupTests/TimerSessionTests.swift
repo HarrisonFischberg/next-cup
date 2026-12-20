@@ -106,11 +106,17 @@ struct TimerSessionTests {
     let recipe = makeRecipe()
     var started = try TimerPlanBuilder.setup(for: recipe, doseG: 30)
     (started.beanID, started.beanName) = (UUID(), "Ethiopia")
+    started.blend = [
+      DraftBean(beanID: started.beanID, name: "Ethiopia", grams: 18),
+      DraftBean(beanID: UUID(), name: "Brazil", grams: 12),
+    ]
     (started.grinderID, started.grindSetting) = (UUID(), "18")
     startRun(started, clock: clock, store: store, defaults: defaults)
 
     let reopened = try TimerPlanBuilder.setup(for: recipe, doseG: 30)
       .withRememberedChoices(resuming: store.load(), now: clock.now(), from: defaults)
+    #expect(reopened.blend == started.blend)
+    #expect(reopened.seed(elapsedS: 60, endedEarly: true).blend == started.blend)
     #expect(reopened.beanID == started.beanID)
     #expect(reopened.beanName == "Ethiopia")
     #expect(reopened.grinderID == started.grinderID)
@@ -118,6 +124,7 @@ struct TimerSessionTests {
 
     let otherDose = try TimerPlanBuilder.setup(for: recipe, doseG: 20)
       .withRememberedChoices(resuming: store.load(), now: clock.now(), from: defaults)
+    #expect(otherDose.blend.isEmpty)
     #expect(otherDose.beanID == nil && otherDose.grindSetting.isEmpty)
   }
 

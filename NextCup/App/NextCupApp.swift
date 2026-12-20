@@ -18,6 +18,7 @@ struct NextCupApp: App {
     if ProcessInfo.processInfo.arguments.contains("-resetNavigationState") {
       UserDefaults.standard.removeObject(forKey: AppTab.storageKey)
       JournalStorage.reset()
+      UserDefaults.standard.removeObject(forKey: TimerView.countdownKey)
       UserDefaults.standard.removeObject(forKey: GettingStartedCard.dismissedKey)
       UserDefaults.standard.removeObject(forKey: FlavorPicker.returnKey)
     }

@@ -76,6 +76,29 @@ struct NextCupAutoTests {
     #expect(harness.nextCups.count == 1)
   }
 
+  @Test func twoBagsReviewedTogetherBothGetTheirOwnRecipe() async throws {
+    let harness = try Harness()
+    let auto = harness.auto()
+    let older = harness.brew(daysAgo: 1)
+    let newer = harness.brew()
+    for brew in [older, newer] {
+      let bean = Bean(name: "Bag")
+      let part = BrewBean(grams: 18, beanNameSnapshot: bean.name)
+      harness.container.mainContext.insert(bean)
+      harness.container.mainContext.insert(part)
+      part.bean = bean
+      brew.beans = [part]
+    }
+    try harness.container.mainContext.save()
+    auto.brewReviewed(older.id, store: harness.store)
+    auto.brewReviewed(newer.id, store: harness.store)
+    await auto.job?.value
+    await auto.job?.value
+    #expect(harness.asked == 2)
+    #expect(harness.nextCups.count == 2)
+    #expect(harness.pending == nil)
+  }
+
   @Test func theSwitchOffOrNoAISendsNothing() async throws {
     let harness = try Harness()
     let brew = harness.brew()

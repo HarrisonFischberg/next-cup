@@ -18,6 +18,8 @@ struct TimerSetup: Identifiable, Hashable {
   /// words each step the way that brewer is used.
   var methodKey: String?
   /// Chosen on the Start brew page and carried into the brew form.
+  var repeatSourceID: UUID?
+  var blend: [DraftBean] = []
   var beanID: UUID?
   var beanName: String?
   var grinderID: UUID?
@@ -30,7 +32,9 @@ struct TimerSetup: Identifiable, Hashable {
   func rememberChoices(in defaults: UserDefaults = .standard) {
     defaults.set(
       [
+        "repeatSource": repeatSourceID?.uuidString ?? "",
         "recipe": recipeID.uuidString, "dose": String(scaled.doseG),
+        "blend": (try? JSONEncoder().encode(blend).base64EncodedString()) ?? "",
         "bean": beanID?.uuidString ?? "", "beanName": beanName ?? "",
         "grinder": grinderID?.uuidString ?? "", "grind": grindSetting,
       ], forKey: Self.choicesKey)
@@ -46,6 +50,10 @@ struct TimerSetup: Identifiable, Hashable {
       saved["recipe"] == recipeID.uuidString, saved["dose"] == String(scaled.doseG)
     else { return self }
     var setup = self
+    setup.repeatSourceID = saved["repeatSource"].flatMap(UUID.init(uuidString:))
+    if let text = saved["blend"], let data = Data(base64Encoded: text) {
+      setup.blend = (try? JSONDecoder().decode([DraftBean].self, from: data)) ?? []
+    }
     setup.beanID = saved["bean"].flatMap(UUID.init(uuidString:))
     setup.beanName = saved["beanName"].flatMap { $0.isEmpty ? nil : $0 }
     setup.grinderID = saved["grinder"].flatMap(UUID.init(uuidString:))
@@ -63,7 +71,8 @@ struct TimerSetup: Identifiable, Hashable {
       sessionKey: id.uuidString, recipeID: recipeID, recipeName: recipeName,
       methodName: methodName, doseG: scaled.doseG, waterG: scaled.waterG, tempC: tempC,
       totalTimeS: Int(elapsedS.rounded()), targetTimeS: plan.totalDurationS,
-      endedEarly: endedEarly, beanID: beanID, beanName: beanName, grinderID: grinderID,
+      endedEarly: endedEarly, repeatSourceID: repeatSourceID, blend: blend,
+      beanID: beanID, beanName: beanName, grinderID: grinderID,
       grindSetting: grindSetting)
   }
 }

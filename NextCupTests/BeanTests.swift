@@ -27,7 +27,8 @@ struct BeanTests {
     }
 
     /// Logs a brew that took `grams` from the bean.
-    func brew(_ bean: Bean, grams: Double) throws {
+    @discardableResult
+    func brew(_ bean: Bean, grams: Double) throws -> Brew {
       let brew = Brew()
       context.insert(brew)
       let use = BrewBean(grams: grams, beanNameSnapshot: bean.name)
@@ -35,12 +36,54 @@ struct BeanTests {
       use.brew = brew
       use.bean = bean
       try context.save()
+      return brew
     }
   }
 
   private func failure<T>(_ result: Result<T, BeanError>) -> BeanError? {
     if case .failure(let error) = result { return error }
     return nil
+  }
+
+  @Test func grindLinePrioritizesLatestSuccessAndLabelsFallback() throws {
+    let harness = try Harness()
+    let bean = try harness.add("Guji")
+    #expect(BeanText.grindLine(bean) == nil)
+    let first = try harness.brew(bean, grams: 15)
+    first.date = Date(timeIntervalSince1970: 100)
+    first.grindSetting = "22"
+    first.ratingTenths = 85
+    let next = try harness.brew(bean, grams: 15)
+    next.date = Date(timeIntervalSince1970: 200)
+    next.grindSetting = "19"
+    next.verdict = .bitter
+    #expect(BeanText.grindLine(bean) == "Grind 22 · 8.5/10")
+    next.verdict = .balanced
+    #expect(BeanText.grindLine(bean) == "Grind 19 · Balanced")
+    next.grindSetting = "  "
+    first.ratingTenths = nil
+    #expect(BeanText.grindLine(bean) == "Last grind 22")
+    first.isFavorite = true
+    #expect(BeanText.grindLine(bean) == "Grind 22 · Favorite")
+  }
+
+  @Test func cupsLeftUsesMedianBagShareAndReflectsStockCorrections() throws {
+    let harness = try Harness()
+    let bean = try harness.add("Guji") { $0.bagWeightG = 100 }
+    #expect(BeanText.cupsLeft(bean) == nil)
+    let blend = try harness.brew(bean, grams: 8)
+    blend.doseG = 20
+    #expect(BeanText.cupsLeft(bean)?.doseG == 8)
+    try harness.brew(bean, grams: 12)
+    #expect(BeanText.cupsLeft(bean)?.label == "About 8 cups")
+    try harness.brew(bean, grams: 40)
+    #expect(BeanText.cupsLeft(bean)?.label == "About 3 cups")
+    try harness.service.setRemaining(bean, grams: 12).get()
+    #expect(BeanText.cupsLeft(bean)?.label == "About 1 cup")
+    try harness.service.setRemaining(bean, grams: 9).get()
+    #expect(BeanText.cupsLeft(bean)?.label == "Under 1 cup")
+    try harness.service.setRemaining(bean, grams: 0).get()
+    #expect(BeanText.cupsLeft(bean) == nil)
   }
 
   // MARK: Service

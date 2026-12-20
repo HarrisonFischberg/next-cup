@@ -4,7 +4,7 @@ import SwiftData
 
 /// "Ask AI for Next Cup" on a past brew: the AI reads the brew, how it tasted and the user's
 /// similar past brews, gives an overview and rewrites the brew as an improved recipe, which the
-/// user can save as their own "Next Cup" on the Brew tab. There is one rolling Next Cup per method;
+/// user can save as their own "Next Cup" on the Brew tab. There is one Next Cup per bag and method;
 /// renaming it keeps it, and the next ask makes a new one.
 @MainActor
 enum NextCupAI {
@@ -19,7 +19,7 @@ enum NextCupAI {
     var summary: String
     var changes: [RecipeReviewAI.Change]
     var source: String
-    /// Saving this overwrites an earlier Next Cup for the method.
+    /// Saving this overwrites an earlier Next Cup for the same beans and method.
     var replacesEarlier: Bool
     /// How many of the user's other brews the AI read.
     var similarCount = 0
@@ -216,7 +216,7 @@ enum NextCupAI {
     draft.sourceID = nil
     draft.name = recipeName
     draft.credit = credit
-    draft.creditURL = nil
+    draft.creditURL = brew.nextCupLink
     var parts = [origin(of: brew)]
     if !review.changes.isEmpty {
       parts.append(
@@ -242,7 +242,7 @@ enum NextCupAI {
     return line + "."
   }
 
-  /// Saves `draft` over this method's Next Cup, or as a new recipe when it has none.
+  /// Saves `draft` over the Next Cup for these beans and this method, or as a new recipe when it has none.
   static func save(_ draft: RecipeDraft, store: Store) -> Result<Recipe, RecipeEditorError> {
     var draft = draft
     draft.sourceID = existing(for: draft, store: store)?.id
@@ -251,7 +251,9 @@ enum NextCupAI {
 
   private static func existing(for draft: RecipeDraft, store: Store) -> Recipe? {
     let recipes = (try? store.context.fetch(FetchDescriptor<Recipe>())) ?? []
-    return recipes.first { $0.isNextCup && $0.method?.id == draft.methodID }
+    return recipes.first {
+      $0.isNextCup && $0.method?.id == draft.methodID && $0.creditURL == draft.creditURL
+    }
   }
 
   /// Asks the AI about `brew` and returns the recipe to save. An answer that does not make a
@@ -346,6 +348,25 @@ enum NextCupAI {
 }
 
 extension Brew {
+  /// Like bean advice, the credit points to the source bag. Sorting keeps a blend's
+  /// identity stable across SwiftData fetches and changes to the overall dose.
+  var nextCupLink: URL? {
+    let parts = (beans ?? []).compactMap { part -> (UUID, Double)? in
+      guard let id = part.bean?.id else { return nil }
+      return (id, part.grams)
+    }.sorted { $0.0.uuidString < $1.0.uuidString }
+    // A partially deleted blend must never replace a surviving bag’s solo recipe.
+    guard parts.count == (beans ?? []).count else { return DeepLink.brew(id).url }
+    guard let first = parts.first else { return nil }
+    let url = DeepLink.bean(first.0).url
+    guard parts.count > 1 else { return url }
+    let shares = BlendShares.grams(dose: 100, parts: parts.map { $0.1 })
+    return url.appending(
+      queryItems: zip(parts, shares).map { part, share in
+        URLQueryItem(name: part.0.uuidString, value: String(share))
+      })
+  }
+
   /// Rated or tasted. Notes alone say too little to change a recipe.
   var isReviewed: Bool { !verdicts.isEmpty || (ratingTenths ?? 0) > 0 }
   /// What the AI reads as the review, to tell whether an edit changed it.
@@ -353,6 +374,25 @@ extension Brew {
 }
 
 extension Recipe {
+  /// Keep missing or finished bags unselected instead of charging an unrelated bag.
+  func nextCupBeans(in beans: [Bean]) -> [DraftBean] {
+    guard isNextCup, let url = creditURL, case .bean(let first)? = DeepLink(url: url)
+    else { return [] }
+    let shares = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    if shares.isEmpty {
+      guard let bean = beans.first(where: { $0.id == first }) else { return [] }
+      return [DraftBean(beanID: first, name: bean.name, grams: doseG)]
+    }
+    var result: [DraftBean] = []
+    for item in shares {
+      guard let id = UUID(uuidString: item.name), let bean = beans.first(where: { $0.id == id }),
+        let share = item.value.flatMap(Double.init), share.isFinite, (0...100).contains(share)
+      else { return [] }
+      result.append(DraftBean(beanID: id, name: bean.name, grams: doseG * share / 100))
+    }
+    return result
+  }
+
   /// The rolling recipe `NextCupAI` writes. Renamed or duplicated, it is the user's own.
   var isNextCup: Bool {
     builtInKey == nil && name == NextCupAI.recipeName && credit == NextCupAI.credit

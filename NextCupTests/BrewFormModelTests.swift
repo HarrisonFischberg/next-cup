@@ -78,6 +78,43 @@ struct BrewFormModelTests {
 
   // MARK: Brew again
 
+  @Test func repeatShowsOnlyChangedSettingsAndComparesTheExactSource() throws {
+    let harness = try Harness()
+    let source = try beanBrew(harness).brew
+    source.ratingTenths = 82
+    let model = harness.model(repeating: source)
+    model.draft.grindSetting = "20 clicks"
+    model.draft.totalTimeS = 172
+    model.draft.tempC = 95
+    model.draft.verdict = Verdict.balanced.rawValue
+    model.draft.ratingTenths = 91
+    #expect(model.save())
+    let cup = try #require(try harness.store.find(Brew.self, id: model.draft.id))
+    let result = try #require(BrewComparison(brew: cup, store: harness.store))
+    #expect(result.headline == "Rated 0.9 higher")
+    #expect(result.changes.map { $0.id } == ["Grind", "Temperature"])
+    #expect(result.outcomes.last?.before == "Sour")
+    #expect(result.outcomes.last?.after == "Balanced")
+    source.ratingTenths = nil
+    #expect(BrewComparison(brew: cup, store: harness.store)?.headline == "How it changed")
+    cup.repeatSourceID = UUID()
+    #expect(BrewComparison(brew: cup, store: harness.store) == nil)
+  }
+
+  @Test func timerRepeatRetainsItsSourceAcrossDraftRestoration() throws {
+    let harness = try Harness()
+    let source = try beanBrew(harness).brew
+    var run = seed()
+    run.repeatSourceID = BrewAgainStart(source).repeatSourceID
+    let model = harness.model(seed: run)
+    model.flushDraft(force: true)
+    let restored = harness.model(resuming: true)
+    #expect(restored.save())
+    let cup = try #require(try harness.store.find(Brew.self, id: restored.draft.id))
+    #expect(cup.repeatSourceID == source.id)
+    #expect(BrewComparison(brew: cup, store: harness.store) == nil)
+  }
+
   /// A saved brew with a bean, a verdict, notes and a measured time.
   private func beanBrew(_ harness: Harness) throws -> (brew: Brew, bean: Bean) {
     let method = BrewMethod(name: "Cone", style: .pourOver)
@@ -101,6 +138,31 @@ struct BrewFormModelTests {
     brew.beans = [use]
     if case .failure(let error) = harness.store.save() { throw error }
     return (brew, bean)
+  }
+
+  @Test func shortcutUsesFrequentRecentPairForSelectedMethod() throws {
+    let harness = try Harness()
+    let (source, _) = try beanBrew(harness)
+    let method = try #require(source.method)
+    let espresso = BrewMethod(name: "Espresso", style: .espresso)
+    let context = harness.container.mainContext
+    context.insert(espresso)
+    let model = harness.model()
+    model.refreshShortcut(for: espresso)
+    #expect(model.shortcut == .init(dose: 18, water: 36))
+    for (index, dose) in [18.0, 16, 16, 21].enumerated() {
+      let brew = Brew(date: source.date.addingTimeInterval(Double(index + 1)))
+      context.insert(brew)
+      brew.method = method
+      brew.doseG = dose
+      brew.waterG = dose * 16
+      try context.save()
+      model.refreshShortcut(for: method)
+      let expected = index < 2 ? 18.0 : 16
+      #expect(model.shortcut == .init(dose: expected, water: expected * 16))
+    }
+    model.refreshShortcut(for: nil)
+    #expect(model.shortcut == .init(dose: 15, water: 250))
   }
 
   @Test func brewAgainOpensWithTheSameBeanMethodAndAmountsButNoTiming() throws {
@@ -130,6 +192,7 @@ struct BrewFormModelTests {
     let all = try harness.brews()
     #expect(all.count == 2)
     let repeated = try #require(all.first { $0.id != source.id })
+    #expect(repeated.repeatSourceID == source.id)
     #expect(repeated.beans?.count == 1)
     #expect(repeated.beans?.first?.bean?.id == bean.id)
     #expect(repeated.beans?.first?.grams == 18)
@@ -159,6 +222,7 @@ struct BrewFormModelTests {
       defaults: harness.defaults)
     #expect(reopened.draft.grindSetting == "23 clicks")
     #expect(reopened.draft.id == repeated.draft.id)
+    #expect(reopened.draft.repeatSourceID == source.id)
     #expect(harness.model(resuming: true).draft.notes == "half typed")
   }
 

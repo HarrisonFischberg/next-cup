@@ -20,7 +20,7 @@ public struct BrewTargets: Codable, Equatable, Sendable {
 
 /// A bean in a brew being repeated: which bean (when it still exists), its name
 /// as it was, and its share of the dose.
-public struct DraftBean: Codable, Equatable, Sendable {
+public struct DraftBean: Codable, Hashable, Sendable {
   public var beanID: UUID?
   public var name: String
   public var grams: Double
@@ -40,6 +40,7 @@ public struct BrewDraft: Codable, Equatable, Sendable {
   /// Identifies what opened the form (a finished timer run), so reopening the
   /// same run restores this draft instead of overwriting it with the seed.
   public var sourceKey: String?
+  public var repeatSourceID: UUID?
   public var date: Date
   public var methodID: UUID?
   public var recipeID: UUID?
@@ -64,6 +65,8 @@ public struct BrewDraft: Codable, Equatable, Sendable {
   public var tds: Double?
   /// The water used, if a profile was chosen.
   public var waterProfileID: UUID?
+  /// Measured beverage weight, separate from water poured.
+  public var yieldG: Double?
 
   public init(
     id: UUID = UUID(), sourceKey: String? = nil, date: Date = Date(), methodID: UUID? = nil,
@@ -71,10 +74,11 @@ public struct BrewDraft: Codable, Equatable, Sendable {
     totalTimeS: Int? = nil, grindSetting: String = "", verdict: String? = nil,
     ratingTenths: Int = 0, notes: String = "", photo: Data? = nil, targets: BrewTargets? = nil,
     endedEarly: Bool = false, beans: [DraftBean]? = nil, grinderID: UUID? = nil, tds: Double? = nil,
-    waterProfileID: UUID? = nil
+    waterProfileID: UUID? = nil, yieldG: Double? = nil, repeatSourceID: UUID? = nil
   ) {
     self.id = id
     self.sourceKey = sourceKey
+    self.repeatSourceID = repeatSourceID
     self.date = date
     self.methodID = methodID
     self.recipeID = recipeID
@@ -93,6 +97,7 @@ public struct BrewDraft: Codable, Equatable, Sendable {
     self.grinderID = grinderID
     self.tds = tds
     self.waterProfileID = waterProfileID
+    self.yieldG = yieldG
   }
 
   /// Identifies a "Brew again" draft, so reopening the same repeat restores it.
@@ -111,7 +116,7 @@ public struct BrewDraft: Codable, Equatable, Sendable {
       recipeID: source.recipeID, doseG: source.doseG, waterG: source.waterG,
       tempC: source.tempC, totalTimeS: nil, grindSetting: source.grindSetting,
       targets: source.targets, beans: beans, grinderID: source.grinderID,
-      waterProfileID: source.waterProfileID)
+      waterProfileID: source.waterProfileID, repeatSourceID: sourceID)
   }
 
   /// A brew needs the two numbers every derived value rests on.
@@ -152,6 +157,8 @@ extension BrewDraft {
       beans: try c.decodeIfPresent([DraftBean].self, forKey: .beans),
       grinderID: try c.decodeIfPresent(UUID.self, forKey: .grinderID),
       tds: try c.decodeIfPresent(Double.self, forKey: .tds),
-      waterProfileID: try c.decodeIfPresent(UUID.self, forKey: .waterProfileID))
+      waterProfileID: try c.decodeIfPresent(UUID.self, forKey: .waterProfileID),
+      yieldG: try c.decodeIfPresent(Double.self, forKey: .yieldG),
+      repeatSourceID: try c.decodeIfPresent(UUID.self, forKey: .repeatSourceID))
   }
 }

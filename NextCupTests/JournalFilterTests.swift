@@ -48,6 +48,40 @@ struct JournalFilterTests {
     }
   }
 
+  @Test("pending cups survive another log and older dates, without duplicating today")
+  func pendingTastings() throws {
+    let h = try Harness()
+    let logged = h.brews
+    logged[1].verdict = .balanced
+    let pending = JournalFilter.pendingTastings(in: logged, featuredID: logged[0].id)
+    #expect(pending.map(\.id) == [logged[2].id, logged[3].id])
+    logged[2].verdict = .sour
+    let later = JournalFilter.pendingTastings(in: logged, featuredID: nil)
+    #expect(later.map(\.id) == [logged[0].id, logged[3].id])
+  }
+
+  @Test("favorites and grinder identity intersect with existing filters")
+  func favoritesAndGrinder() throws {
+    let h = try Harness()
+    let grinder = Grinder(name: "Hand mill")
+    let other = Grinder(name: "Hand mill")
+    h.container.mainContext.insert(grinder)
+    h.container.mainContext.insert(other)
+    h.brews[0].grinder = grinder
+    h.brews[1].grinder = grinder
+    h.brews[2].grinder = other
+    h.brews[0].isFavorite = true
+    h.brews[2].isFavorite = true
+    var filter = JournalFilter(grinderID: grinder.id)
+    #expect(filter.apply(to: h.brews).count == 2)
+    filter.favoritesOnly = true
+    #expect(filter.isNarrowing && filter.activeCount == 2)
+    #expect(filter.apply(to: h.brews).map(\.id) == [h.brews[0].id])
+    filter.methodID = h.press.id
+    #expect(filter.apply(to: h.brews).isEmpty)
+    #expect(JournalFilter(favoritesOnly: true).apply(to: h.brews).count == 2)
+  }
+
   @Test("no filter keeps everything, newest first")
   func defaultOrder() throws {
     let h = try Harness()

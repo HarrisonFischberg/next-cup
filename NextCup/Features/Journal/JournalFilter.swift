@@ -15,18 +15,30 @@ enum JournalSort: String, CaseIterable, Identifiable {
   }
 }
 
-/// What the journal list shows: search text, an optional method and bean, and an
+/// What the journal list shows: search text, optional equipment, bean, favorite status and an
 /// order. Pure over `Brew` rows so the rules test without a view.
 struct JournalFilter: Equatable {
   var search = ""
   var methodID: UUID?
   var beanName: String?
+  var grinderID: UUID?
+  var favoritesOnly = false
   var sort = JournalSort.newest
 
   private var term: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-  /// True when something narrows the list, so "no results" can offer a way out.
-  var isNarrowing: Bool { methodID != nil || beanName != nil || !term.isEmpty }
+  /// Count menu filters separately from the visible search field.
+  var activeCount: Int {
+    [methodID != nil, beanName != nil, grinderID != nil, favoritesOnly].filter { $0 }.count
+  }
+
+  var isNarrowing: Bool { activeCount > 0 || !term.isEmpty }
+
+  /// The latest untasted cup from today already has a dedicated action.
+  /// Preserve newest-first order for all the other cups, regardless of journal filters.
+  static func pendingTastings(in logged: [Brew], featuredID: UUID?) -> [Brew] {
+    logged.filter { $0.id != featuredID && $0.verdict == nil }
+  }
 
   func apply(to brews: [Brew], alreadyNewestFirst: Bool = false) -> [Brew] {
     let query = term
@@ -47,6 +59,8 @@ struct JournalFilter: Equatable {
   }
 
   private func matches(_ brew: Brew, term: String) -> Bool {
+    if favoritesOnly && !brew.isFavorite { return false }
+    if let grinderID, brew.grinder?.id != grinderID { return false }
     if let methodID, brew.method?.id != methodID { return false }
     if let beanName, !brew.beanNames.contains(beanName) { return false }
     guard !term.isEmpty else { return true }

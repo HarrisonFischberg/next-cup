@@ -3,8 +3,8 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-/// S01: the journal. Newest brews first, searchable, filterable by method and
-/// bean, with the filter and order remembered. Delete is a swipe (or the row's
+/// S01: the journal. Newest brews first, searchable, filterable by method,
+/// bean, grinder and favorite status, with the filter and order remembered. Delete is a swipe (or the row's
 /// menu, or a VoiceOver action) followed by an Undo toast: the brew is only
 /// removed from the store once the toast times out or the screen is left.
 struct JournalListView: View {
@@ -28,6 +28,9 @@ struct JournalListView: View {
   @State private var unsaved: [SavedDraft] = []
   @AppStorage(JournalStorage.methodKey) private var methodFilter = ""
   @AppStorage(JournalStorage.beanKey) private var beanFilter = ""
+  @AppStorage(JournalStorage.grinderKey) private var grinderFilter = ""
+  @AppStorage(JournalStorage.favoritesKey) private var favoritesOnly = false
+  @State private var showPending = false
   @AppStorage(JournalStorage.sortKey) private var sortChoice = JournalSort.newest.rawValue
   @AppStorage(GettingStartedCard.dismissedKey) private var gettingStartedDismissed = false
   @AppStorage(UnitStorage.weightKey) private var weightUnit = WeightUnit.grams.rawValue
@@ -48,14 +51,17 @@ struct JournalListView: View {
     return brews.filter { $0.id != pendingDelete }
   }
 
-  /// A remembered method or bean that no longer exists is ignored, so an old
+  /// A remembered method, grinder or bean that no longer exists is ignored, so an old
   /// choice can never leave the journal looking empty.
-  private func filter(beanNames: [String]) -> JournalFilter {
+  private func filter(beanNames: [String], grinders: [Grinder]) -> JournalFilter {
     let methodID = UUID(uuidString: methodFilter)
+    let grinderID = UUID(uuidString: grinderFilter)
     return JournalFilter(
       search: search,
       methodID: methods.contains { $0.id == methodID } ? methodID : nil,
       beanName: beanNames.contains(beanFilter) ? beanFilter : nil,
+      grinderID: grinders.contains { $0.id == grinderID } ? grinderID : nil,
+      favoritesOnly: favoritesOnly,
       sort: JournalSort(rawValue: sortChoice) ?? .newest)
   }
 
@@ -63,7 +69,10 @@ struct JournalListView: View {
     // Computed once per update: each pass walks every brew and its beans.
     let logged = self.logged
     let beanNames = Set(logged.lazy.flatMap(\.beanNames)).sorted()
-    let filter = filter(beanNames: beanNames)
+    let grinders = Set(logged.compactMap(\.grinder)).sorted {
+      $0.name.localizedStandardCompare($1.name) == .orderedAscending
+    }
+    let filter = filter(beanNames: beanNames, grinders: grinders)
     let shown = filter.apply(to: logged, alreadyNewestFirst: true)
     Group {
       if logged.isEmpty {
@@ -97,12 +106,6 @@ struct JournalListView: View {
               logBrew: { router.open(.newBrew) }, importPage: { showImport = true })
           }
         }
-      } else if shown.isEmpty {
-        ScrollView {
-          EmptyState(
-            title: "No matches", message: "No brew matches. Try fewer words or clear the filters.",
-            actionTitle: "Clear filters", action: clearFilters)
-        }
       } else {
         list(shown, logged: logged)
       }
@@ -112,7 +115,7 @@ struct JournalListView: View {
       text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search brews"
     )
     .safeAreaInset(edge: .top, spacing: 0) {
-      if !logged.isEmpty { filterBar(filter, beanNames: beanNames) }
+      if !logged.isEmpty { filterBar(filter, beanNames: beanNames, grinders: grinders) }
     }
     .safeAreaInset(edge: .bottom, spacing: 0) { toast }
     .toolbar {
@@ -172,7 +175,9 @@ struct JournalListView: View {
   // MARK: List
 
   private func list(_ shown: [Brew], logged: [Brew]) -> some View {
-    List {
+    let featured = logged.first.flatMap { TodayCard.applies(to: $0) ? $0 : nil }
+    let pending = JournalFilter.pendingTastings(in: logged, featuredID: featured?.id)
+    return List {
       header
         .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.sm)
         .listRowInsets(EdgeInsets()).listRowBackground(DS.bg).listRowSeparator(.hidden)
@@ -211,14 +216,20 @@ struct JournalListView: View {
         .contextMenu { discardButton(entry) }
         .accessibilityAction(named: "Discard") { discard(entry) }
       }
-      if let last = logged.first, TodayCard.applies(to: last) {
+      if let id = router.comparisonID {
+        RecentComparison(id: id).listRowSeparator(.hidden).listRowBackground(DS.bg)
+      }
+      if let last = featured {
         TodayCard(brew: last) { router.open(.taste(last.id)) }
           .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.sm)
           .listRowInsets(EdgeInsets())
           .listRowBackground(DS.bg)
           .listRowSeparator(.hidden)
       }
-      if DS.isBloom, let last = logged.first, !TodayCard.applies(to: last) {
+      if !pending.isEmpty {
+        pendingSection(pending)
+      }
+      if DS.isBloom, let last = logged.first, featured == nil, !shown.isEmpty {
         LastCupCard(
           brew: last, brewedDays: LastCupCard.brewedDays(logged),
           brewAgain: { brewAgain(last) }, quickLog: { router.open(.newBrew) }
@@ -227,7 +238,13 @@ struct JournalListView: View {
         .listRowBackground(DS.bg)
         .listRowSeparator(.hidden)
       }
-      if !shown.isEmpty {
+      if shown.isEmpty {
+        EmptyState(
+          title: "No matches", message: "No brew matches. Try fewer words or clear the filters.",
+          actionTitle: "Clear filters", action: clearFilters
+        )
+        .listRowBackground(DS.bg).listRowSeparator(.hidden)
+      } else {
         Text("Past Brews").font(.system(.title2, design: .serif, weight: .medium))
           .foregroundStyle(DS.ink).accessibilityAddTraits(.isHeader)
           .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.md)
@@ -323,14 +340,63 @@ struct JournalListView: View {
     .environment(\.defaultMinListRowHeight, DS.Size.minTap)
   }
 
+  // MARK: Pending tastings
+
+  private func pendingSection(_ pending: [Brew]) -> some View {
+    DisclosureGroup(isExpanded: $showPending) {
+      ForEach(pending) { brew in
+        Button {
+          router.open(.taste(brew.id))
+        } label: {
+          let bean = brew.beanNames.first
+          let method = brew.method?.name
+          let date = brew.date.formatted(date: .abbreviated, time: .shortened)
+          VStack(alignment: .leading, spacing: DS.Space.xs) {
+            Text(bean ?? method ?? "Brew")
+              .font(.body.weight(.semibold)).foregroundStyle(DS.ink)
+            Text(bean == nil ? date : (method.map { "\($0) · " } ?? "") + date)
+              .font(.subheadline).foregroundStyle(DS.ink2)
+          }
+          .frame(maxWidth: .infinity, minHeight: DS.Size.minTap, alignment: .leading)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens this brew for tasting")
+        .accessibilityIdentifier("journal.taste.\(brew.id)")
+        .listRowBackground(DS.paper)
+      }
+    } label: {
+      Label("Pending tastings · \(pending.count)", systemImage: "cup.and.saucer")
+        .font(.body.weight(.semibold)).foregroundStyle(DS.ink)
+        .frame(minHeight: DS.Size.minTap)
+        .accessibilityIdentifier("journal.pendingTastings")
+    }
+    .tint(DS.signal).listRowBackground(DS.bg).listRowSeparator(.hidden)
+  }
+
   // MARK: Filter bar
 
-  /// One quiet Filter button instead of three pinned menus; it names how many
-  /// filters are on so a filtered list never looks like missing brews.
-  private func filterBar(_ active: JournalFilter, beanNames: [String]) -> some View {
-    let count = (active.methodID == nil ? 0 : 1) + (active.beanName == nil ? 0 : 1)
+  /// Name the active filter count so a filtered list never looks like missing brews.
+  private func filterBar(_ active: JournalFilter, beanNames: [String], grinders: [Grinder])
+    -> some View
+  {
+    let count = active.activeCount
     return HStack {
       Menu {
+        Toggle("Favorites only", systemImage: "star", isOn: $favoritesOnly)
+          .accessibilityIdentifier("journal.filter.favorites")
+        if !grinders.isEmpty {
+          Menu("Grinder") {
+            Picker("Grinder", selection: $grinderFilter) {
+              Text("All grinders").tag("")
+              ForEach(grinders) { grinder in
+                Text(grinder.name).tag(grinder.id.uuidString)
+              }
+            }
+            .pickerStyle(.inline)
+          }
+          .accessibilityIdentifier("journal.filter.grinder")
+        }
         Menu("Method") {
           Button("All methods") { methodFilter = "" }
           ForEach(methods.filter { !$0.isHidden || $0.id == active.methodID }) { method in
@@ -498,6 +564,8 @@ struct JournalListView: View {
     search = ""
     methodFilter = ""
     beanFilter = ""
+    grinderFilter = ""
+    favoritesOnly = false
   }
 
   // MARK: Delete with Undo
@@ -578,11 +646,15 @@ struct JournalListView: View {
 enum JournalStorage {
   static let methodKey = "journal.filter.method"
   static let beanKey = "journal.filter.bean"
+  static let grinderKey = "journal.filter.grinder"
+  static let favoritesKey = "journal.filter.favorites"
   static let sortKey = "journal.sort"
 
   /// Forgets the remembered filter and order (UI tests start from a known list).
   static func reset(_ defaults: UserDefaults = .standard) {
-    for key in [methodKey, beanKey, sortKey] { defaults.removeObject(forKey: key) }
+    for key in [methodKey, beanKey, grinderKey, favoritesKey, sortKey] {
+      defaults.removeObject(forKey: key)
+    }
   }
 }
 
@@ -666,7 +738,7 @@ private struct UnsavedBrewRow: View {
       + entry.changedAt.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     if let method, method != title { text += " · \(method)" }
     if let amount = (BrewYield(rawValue: yieldUnit) ?? .ml).amountText(
-      doseG: entry.draft.doseG, waterG: entry.draft.waterG)
+      doseG: entry.draft.doseG, waterG: entry.draft.waterG, yieldG: entry.draft.yieldG)
     {
       text += " · \(amount)"
     }
@@ -765,6 +837,7 @@ private struct BrewRow: View {
   /// The tastes picked and the grind, as small tags.
   private var tags: [String] {
     var tags = brew.verdicts.map(\.rawValue.capitalized)
+    if let output = brew.yieldG { tags.append("Yield \(RecipeFormat.weight(output, units))") }
     if let grind = brew.grindSetting { tags.append("Grind \(grind)") }
     return tags
   }

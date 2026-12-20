@@ -130,6 +130,7 @@ extension Recipe {
     }
     if let tuningNote, !tuningNote.isEmpty { lines += ["", tuningNote] }
     if let credit, !credit.isEmpty {
+      let creditURL = self.creditURL.flatMap { $0.scheme == DeepLink.scheme ? nil : $0 }
       lines += ["", "Recipe by \(credit)" + (creditURL.map { " (\($0.absoluteString))" } ?? "")]
     }
     return lines.joined(separator: "\n")

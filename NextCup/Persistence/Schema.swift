@@ -13,8 +13,9 @@ enum NextCupSchemaV1: VersionedSchema {
   }
 }
 
-/// Schema v1 is the first version, so there are no stages yet. Later versions
-/// append their schema here and add lightweight or custom stages.
+/// Keep inferred lightweight migration for additive optional fields. Multiple shipped
+/// builds share the v1 identifier but differ in model checksums. A staged migration
+/// would reject older journals whose precise schema is absent from the plan.
 enum NextCupMigrationPlan: SchemaMigrationPlan {
   static var schemas: [any VersionedSchema.Type] { [NextCupSchemaV1.self] }
   static var stages: [MigrationStage] { [] }
