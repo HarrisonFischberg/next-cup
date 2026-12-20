@@ -86,6 +86,30 @@ import Testing
     #expect(NextCupSchemaV1.versionIdentifier == Schema.Version(1, 0, 0))
   }
 
+  @Test func existingJournalMigratesWithRelationshipsIntact() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appendingPathComponent("journal.store")
+    let id = UUID()
+    do {
+      let schema = Schema(versionedSchema: LegacyBlueSchema.self)
+      let container = try ModelContainer(
+        for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+      let brew = LegacyBlueSchema.Brew(id: id)
+      container.mainContext.insert(brew)
+      brew.method = LegacyBlueSchema.BrewMethod(name: "Cone")
+      brew.doseG = 17
+      try container.mainContext.save()
+    }
+    let container = try NextCupContainer.make(url: url)
+    let brew = try #require(try container.mainContext.fetch(FetchDescriptor<Brew>()).first)
+    #expect(brew.id == id)
+    #expect(brew.method?.name == "Cone")
+    #expect(brew.doseG == 17)
+    #expect(brew.repeatSourceID == nil)
+  }
+
   // MARK: CRUD
 
   @Test func createsAndReadsBrewWithRelationships() throws {

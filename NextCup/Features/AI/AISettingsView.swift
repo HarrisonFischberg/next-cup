@@ -49,7 +49,7 @@ struct AISettingsView: View {
           .onChange(of: autoNextCup) { _, on in if !on { NextCupAuto.shared.cancel() } }
       } footer: {
         Text(
-          "After you save a brew with a taste or rating, the AI writes the Next Cup recipe on the Brew tab. With a key, this sends the brew and your similar rated brews to your provider, which may charge your account."
+          "After you save a brew with a taste or rating, the AI keeps a separate Next Cup recipe for each bag and method on the Brew tab. With a key, this sends the brew and your similar rated brews to your provider, which may charge your account."
         )
       }
     }

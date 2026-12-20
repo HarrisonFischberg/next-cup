@@ -50,6 +50,50 @@ struct BlendAndFreezerTests {
 
   // MARK: Blend
 
+  @Test func timerCorrectionsKeepTargetsAndChargeTheActualBlend() throws {
+    let h = try Harness()
+    let first = try h.bean("First")
+    let second = try h.bean("Second")
+    let original = h.model()
+    original.draft.doseG = 20
+    original.draft.waterG = 320
+    original.addBean(first)
+    original.addBean(second)
+    original.stepShare(at: 0, by: 10)
+    #expect(original.save())
+    let source = try #require(try h.brews().first)
+    let again = BrewAgainStart(source)
+    let seed = BrewFormSeed(
+      sessionKey: UUID().uuidString, recipeID: UUID(), recipeName: "Test", methodName: nil,
+      doseG: 20, waterG: 320, tempC: 90, totalTimeS: 120, targetTimeS: 140, endedEarly: true,
+      blend: again.blend, actualDoseG: 15, actualWaterG: 249, yieldG: 215)
+    let run = BrewFormModel(
+      seed: seed, store: h.store, draftStore: h.draftStore, defaults: h.defaults)
+    #expect(run.draft.targets?.doseG == 20)
+    #expect(run.draft.targets?.waterG == 320)
+    guard case .draft(let restored) = h.draftStore.load() else {
+      Issue.record("Timer draft was not saved")
+      return
+    }
+    #expect(restored.yieldG == 215)
+    #expect(run.save())
+    let saved = try #require(try h.brews().first { $0.id != source.id })
+    #expect(saved.doseG == 15)
+    #expect(saved.waterG == 249)
+    #expect(saved.yieldG == 215)
+    #expect(first.remainingG == 229)
+    #expect(second.remainingG == 236)
+  }
+
+  @Test func measuredWeightUsesLocalDecimalsAndRejectsInvalidValues() {
+    let units = UnitPreferences()
+    #expect(units.measuredGrams("18,5") == 18.5)
+    #expect(UnitPreferences(weight: .ounces).measuredGrams("1") == UnitPreferences.gramsPerOunce)
+    for invalid in ["0", "-1", "abc", "NaN", "inf"] {
+      #expect(units.measuredGrams(invalid) == nil)
+    }
+  }
+
   @Test func aBlendBrewDeductsEachBeansShareFromItsOwnBag() throws {
     let harness = try Harness()
     let ethiopia = try harness.bean("Ethiopia")

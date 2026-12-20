@@ -301,6 +301,15 @@ struct BeanDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
           SpecCell(label: "Left in the bag", value: remainingText)
             .accessibilityIdentifier("bean.remaining")
+          if let estimate = BeanText.cupsLeft(bean) {
+            Text(
+              "\(estimate.label) at your usual \(RecipeFormat.weight(estimate.doseG, units)) from this bag."
+            )
+            .font(.footnote).foregroundStyle(DS.ink2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding([.horizontal, .bottom], DS.Space.md)
+            .accessibilityIdentifier("bean.cupsLeft")
+          }
           Hairline()
           Button {
             correctionText =

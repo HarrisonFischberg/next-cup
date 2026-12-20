@@ -91,9 +91,12 @@ enum TasteReminder {
   }
 
   static func cancel(brewID: UUID) {
-    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [
-      id(brewID)
-    ])
+    // The notification service can block on IPC. Saving a taste must return immediately.
+    let identifier = id(brewID)
+    DispatchQueue.global(qos: .utility).async {
+      UNUserNotificationCenter.current().removePendingNotificationRequests(
+        withIdentifiers: [identifier])
+    }
   }
 
   /// Opens the taste screen when the reminder is tapped, and shows it as a banner
@@ -174,6 +177,7 @@ struct TodayCard: View {
 
 /// Opened from the reminder, the Today card or `nextcup://taste/<id>`: how the cup tasted.
 struct TasteView: View {
+  @Environment(AppRouter.self) private var router: AppRouter?
   let brew: Brew
   @Environment(\.modelContext) private var context
   @Environment(\.dismiss) private var dismiss
@@ -288,6 +292,7 @@ struct TasteView: View {
     }
     TasteReminder.cancel(brewID: brew.id)
     NextCupAuto.shared.brewReviewed(brew.id, store: store)
+    router?.comparisonID = brew.repeatSourceID == nil ? nil : brew.id
     dismiss()
   }
 }

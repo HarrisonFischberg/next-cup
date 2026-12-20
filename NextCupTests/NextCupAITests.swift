@@ -286,6 +286,48 @@ struct NextCupAITests {
     #expect(try harness.recipes().count == 2)
   }
 
+  @Test func twoBagsWithTheSameNameKeepIndependentRecommendations() async throws {
+    let harness = try Harness()
+    let first = try await askAndSave(harness, answer())
+    let part = try #require(harness.brew.beans?.first)
+    let oldBag = try #require(part.bean)
+    let newBag = Bean(name: oldBag.name)
+    harness.container.mainContext.insert(newBag)
+    part.bean = newBag
+    let second = try await askAndSave(harness, answer(grind: "14"))
+    #expect(first.id != second.id)
+    #expect(first.grindSetting == "16")
+    #expect(second.nextCupBeans(in: [oldBag, newBag]).first?.beanID == newBag.id)
+    #expect(second.nextCupBeans(in: [oldBag]).isEmpty)
+    part.bean = oldBag
+    let updated = try await askAndSave(harness, answer(grind: "15"))
+    #expect(first.id == updated.id)
+    #expect(try harness.recipes().count == 2)
+    #expect(second.grindSetting == "14")
+  }
+
+  @Test func blendRecommendationsKeepBothBagsAndShares() throws {
+    let harness = try Harness()
+    let part = try #require(harness.brew.beans?.first)
+    let bean = try #require(part.bean)
+    part.grams = 12
+    let other = Bean(name: "Second")
+    let second = BrewBean(grams: 6, beanNameSnapshot: other.name)
+    harness.container.mainContext.insert(other)
+    harness.container.mainContext.insert(second)
+    second.bean = other
+    harness.brew.beans = [part, second]
+    let recipe = Recipe(name: NextCupAI.recipeName, doseG: 18)
+    recipe.credit = NextCupAI.credit
+    recipe.creditURL = harness.brew.nextCupLink
+    harness.brew.beans = [second, part]
+    #expect(harness.brew.nextCupLink == recipe.creditURL)
+    let parts = recipe.nextCupBeans(in: [bean, other])
+    #expect(parts.count == 2)
+    #expect(parts.first { $0.beanID == other.id }?.grams.rounded() == 6)
+    #expect(recipe.nextCupBeans(in: [bean]).isEmpty)
+  }
+
   @Test func renamedItIsTheUsersAndTheNextAskMakesANewOne() async throws {
     let harness = try Harness()
     let first = try await askAndSave(harness, answer())

@@ -140,7 +140,7 @@ struct NextCupAIView: View {
           .accessibilityElement(children: .combine)
         }
         if outcome.replacesEarlier {
-          Text("Saving replaces your earlier Next Cup for this method.")
+          Text("Saving replaces your earlier Next Cup for the same beans and method.")
             .font(.footnote).foregroundStyle(DS.ink2)
             .accessibilityIdentifier("nextcup.replaces")
         }

@@ -57,13 +57,28 @@ struct RecipeLibraryView: View {
       }
     }
     return recipes.filter { recipe in
-      [recipe.name, recipe.method?.name, recipe.credit, RecipeFormat.groupTitle(for: recipe)]
-        .contains { $0?.localizedStandardContains(term) == true }
+      [
+        recipe.name, recipe.method?.name, recipe.credit, nextCupLabel(recipe),
+        RecipeFormat.groupTitle(for: recipe),
+      ]
+      .contains { $0?.localizedStandardContains(term) == true }
     }
   }
 
   /// What the AI made from past brews, pinned on top, even for a method left out of the page.
-  private var nextCups: [Recipe] { allRecipes.filter(\.isNextCup) }
+  private var nextCups: [Recipe] {
+    allRecipes.filter(\.isNextCup).sorted { $0.updatedAt > $1.updatedAt }
+  }
+
+  private func nextCupLabel(_ recipe: Recipe) -> String? {
+    guard recipe.isNextCup else { return nil }
+    let parts = recipe.nextCupBeans(in: beans)
+    guard !parts.isEmpty else { return recipe.creditURL == nil ? "No bag linked" : "Bag removed" }
+    return parts.map { part in
+      let roaster = beans.first { $0.id == part.beanID }?.roaster?.name
+      return part.name + (roaster.map { " · " + $0 } ?? "")
+    }.joined(separator: " + ")
+  }
 
   /// Brew-advice picks not rated yet, one group per bean, newest bean first.
   private var toTry: [(title: String, recipes: [Recipe])] {
@@ -448,6 +463,9 @@ struct RecipeLibraryView: View {
           Spacer(minLength: DS.Space.sm)
           Image(systemName: "chevron.right").font(.footnote.weight(.bold))
             .foregroundStyle(DS.ink2).accessibilityHidden(true)
+        }
+        if let label = nextCupLabel(recipe) {
+          Text(label).font(.headline).foregroundStyle(DS.signal)
         }
         if let method = recipe.method?.name {
           Text(method).font(.subheadline).foregroundStyle(DS.ink2)

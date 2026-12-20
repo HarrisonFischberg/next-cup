@@ -51,10 +51,12 @@ private struct RecipeDetailContent: View {
   @Query private var grinders: [Grinder]
   @Query(sort: \Bean.name) private var allBeans: [Bean]
   @State private var beanID: UUID?
+  @State private var blend: [DraftBean] = []
   @State private var addingBean = false
   /// Brew again came with a bean that is finished or gone: none is picked in its place.
   @State private var keepsNoBean = false
   @State private var grindSetting = ""
+  @State private var repeatSourceID: UUID?
   @AppStorage(BrewFormModel.lastGrinderKey) private var lastGrinderID = ""
   @AppStorage(BrewYield.unitKey) private var yieldUnit = BrewYield.defaultUnit.rawValue
   /// The amount turned to on the wheel, in `yieldUnit`; nil keeps the recipe's dose.
@@ -347,11 +349,20 @@ private struct RecipeDetailContent: View {
   /// Which beans; the bean's last grind comes back with it.
   private var beansRow: some View {
     let chosen = beans.first { $0.id == beanID }
+    let shares = BlendShares.percentages(parts: blend.map(\.grams))
+    let selection =
+      blend.isEmpty
+      ? chosen?.name
+      : zip(blend, shares).map { part, share in
+        "\(part.name) \(share.formatted(.number.precision(.fractionLength(0...1))))%"
+      }.joined(separator: " · ")
     return Menu {
       ForEach(beans) { bean in
         Button(bean.roaster.map { "\(bean.name) · \($0.name)" } ?? bean.name) { choose(bean) }
       }
       Button("No beans") {
+        blend = []
+        keepsNoBean = true
         beanID = nil
         grindSetting = recipeGrind ?? ""
       }
@@ -365,8 +376,8 @@ private struct RecipeDetailContent: View {
           Image(systemName: "leaf.fill").foregroundStyle(DS.accent).frame(width: 24)
             .accessibilityHidden(true)
         }
-        Text(chosen?.name ?? (beans.isEmpty ? "Add beans (optional)" : "Choose beans (optional)"))
-          .font(DS.Font.headline).foregroundStyle(chosen == nil ? DS.ink2 : DS.ink)
+        Text(selection ?? (beans.isEmpty ? "Add beans (optional)" : "Choose beans (optional)"))
+          .font(DS.Font.headline).foregroundStyle(selection == nil ? DS.ink2 : DS.ink)
           .multilineTextAlignment(.leading).minimumScaleFactor(0.7)
           .frame(maxWidth: .infinity, alignment: .leading)
         Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.bold))
@@ -377,7 +388,7 @@ private struct RecipeDetailContent: View {
       .contentShape(Rectangle())
     }
     .accessibilityLabel("Beans")
-    .accessibilityValue(chosen?.name ?? "None chosen")
+    .accessibilityValue(selection ?? "None chosen")
     .accessibilityIdentifier("recipe.beans")
     // Same sheet as the Beans tab +; Cancel leaves the current pick alone.
     .sheet(isPresented: $addingBean) {
@@ -389,6 +400,12 @@ private struct RecipeDetailContent: View {
       } else if let id = router?.startBeanID, let bean = beans.first(where: { $0.id == id }) {
         router?.startBeanID = nil
         choose(bean)
+      } else if beanID == nil, !keepsNoBean, recipe.isNextCup {
+        let parts = recipe.nextCupBeans(in: beans)
+        if let bean = beans.first(where: { $0.id == parts.first?.beanID }) {
+          choose(bean)
+          if parts.count > 1 { blend = parts }
+        }
       } else if beanID == nil, !keepsNoBean, let first = beans.first {
         choose(first)
       }
@@ -651,8 +668,10 @@ private struct RecipeDetailContent: View {
     var figures: [BrewFigure] = [
       ("recipe.dose", "Dose", RecipeFormat.weight(current.doseG, units)),
       ("recipe.grind", "Grind", grindLabel),
-      ("recipe.water", current.includesIce ? "Hot water" : "Water",
-       RecipeFormat.weight(current.waterG, units)),
+      (
+        "recipe.water", current.includesIce ? "Hot water" : "Water",
+        RecipeFormat.weight(current.waterG, units)
+      ),
       ("recipe.temperature", "Temp", temperature ?? "—"),
       ("recipe.time", "Time", time ?? "—"),
       ("recipe.ratio", "Ratio", ratio ?? "—"),
@@ -799,6 +818,7 @@ private struct RecipeDetailContent: View {
 
   /// The bean's last grind on this recipe wins, then the recipe's own, then the bean's last.
   private func choose(_ bean: Bean) {
+    blend = []
     beanID = bean.id
     let brews = (bean.brewUses ?? []).compactMap(\.brew)
       .filter { !($0.grindSetting ?? "").isEmpty }
@@ -815,11 +835,13 @@ private struct RecipeDetailContent: View {
   /// deleted leaves none picked, and a deleted grinder keeps the current one.
   private func apply(_ again: BrewAgainStart) {
     router?.startAgain = nil
+    repeatSourceID = again.repeatSourceID
     if let bean = beans.first(where: { $0.id == again.beanID }) {
       choose(bean)
     } else {
       beanID = nil
     }
+    blend = again.blend
     keepsNoBean = beanID == nil
     if let dose = again.doseG, dose > 0 {
       scaledDoseG = abs(dose - recipe.doseG) < 0.0001 ? nil : dose
@@ -837,6 +859,8 @@ private struct RecipeDetailContent: View {
         setup.beanID = bean.id
         setup.beanName = bean.name
       }
+      setup.repeatSourceID = repeatSourceID
+      setup.blend = blend
       setup.grinderID = grinder?.id
       setup.grindSetting = grindSetting.trimmingCharacters(in: .whitespaces)
       timerSetup = setup

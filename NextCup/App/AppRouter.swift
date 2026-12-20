@@ -1,4 +1,5 @@
 import Foundation
+import NextCupKit
 import Observation
 
 /// Navigation paths for the tabs that deep links can reach. The selected tab is
@@ -13,6 +14,7 @@ final class AppRouter {
   var explorePath: [DeepLink] = []
   /// The draft a finished brew was just saved to for rating later, for the Journal's toast.
   var savedLater: String?
+  var comparisonID: UUID?
   /// Counts requests for the top of the Brew tab, which the tab's page watches.
   var brewTopRequests = 0
   /// The bean Start brew picks when the recipe page opens, then cleared (Brew advice).
@@ -60,6 +62,7 @@ final class AppRouter {
   /// After a brew is saved: every tab back to its root, with the Journal on screen.
   func showJournal(savedLater: String? = nil) {
     self.savedLater = savedLater
+    comparisonID = nil
     (journalPath, recipesPath, beansPath, explorePath) = ([], [], [], [])
     UserDefaults.standard.set(AppTab.journal.rawValue, forKey: AppTab.storageKey)
   }
@@ -67,14 +70,22 @@ final class AppRouter {
 
 /// A saved brew's dose, grind, bean and grinder, for the Start brew page to open with.
 struct BrewAgainStart: Equatable {
+  let repeatSourceID: UUID
+  var blend: [DraftBean]
   var beanID: UUID?
   var doseG: Double?
   var grindSetting: String
   var grinderID: UUID?
 
   init(_ brew: Brew) {
-    // Start brew takes one bean: a blend brings its first.
-    beanID = brew.beans?.first?.bean?.id
+    repeatSourceID = brew.id
+    let uses = (brew.beans ?? []).sorted { $0.createdAt < $1.createdAt }
+    beanID = uses.first?.bean?.id
+    blend =
+      uses.count > 1
+      ? uses.map {
+        DraftBean(beanID: $0.bean?.id, name: $0.bean?.name ?? $0.beanNameSnapshot, grams: $0.grams)
+      } : []
     doseG = brew.doseG
     grindSetting = brew.grindSetting ?? ""
     grinderID = brew.grinder?.id

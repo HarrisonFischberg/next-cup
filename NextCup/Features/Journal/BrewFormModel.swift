@@ -26,6 +26,38 @@ final class BrewFormModel {
   static let lastMethodKey = "brew.lastMethodID"
   static let lastGrinderKey = "brew.lastGrinderID"
 
+  struct Amounts: Hashable {
+    let dose: Double
+    let water: Double
+  }
+
+  private(set) var shortcut = Amounts(dose: defaultDoseG, water: defaultWaterG)
+
+  /// Preserve actual pairs, even when the user alternates between batch sizes.
+  /// Fetch once per method change. Equal frequencies favor the newest brew.
+  func refreshShortcut(for method: BrewMethod?) {
+    shortcut =
+      method?.recordsOutput == true
+      ? Amounts(dose: 18, water: 36) : Amounts(dose: Self.defaultDoseG, water: Self.defaultWaterG)
+    guard let id = method?.id else { return }
+    var request = FetchDescriptor<Brew>(
+      predicate: #Predicate { $0.method?.id == id && !$0.isDraft },
+      sortBy: [SortDescriptor(\.date, order: .reverse)])
+    request.fetchLimit = 10
+    guard let recent = try? store.context.fetch(request) else { return }
+    let pairs = recent.compactMap { brew -> Amounts? in
+      guard let dose = brew.doseG, let water = brew.waterG,
+        dose.isFinite, water.isFinite, dose > 0, water > 0
+      else { return nil }
+      return Amounts(dose: dose, water: water)
+    }
+    let counts = Dictionary(grouping: pairs, by: { $0 }).mapValues(\.count)
+    if let highest = counts.values.max(), let usual = pairs.first(where: { counts[$0] == highest })
+    {
+      shortcut = usual
+    }
+  }
+
   var draft: BrewDraft
   private(set) var notice: FormNotice?
   private(set) var saveError: String?
@@ -137,7 +169,8 @@ final class BrewFormModel {
         DraftBean(
           beanID: $0.bean?.id, name: $0.bean?.name ?? $0.beanNameSnapshot, grams: $0.grams)
       },
-      grinderID: brew.grinder?.id, tds: brew.tds, waterProfileID: brew.waterProfile?.id)
+      grinderID: brew.grinder?.id, tds: brew.tds, waterProfileID: brew.waterProfile?.id,
+      yieldG: brew.yieldG, repeatSourceID: brew.repeatSourceID)
   }
 
   private static func fresh(
@@ -156,11 +189,16 @@ final class BrewFormModel {
       let method = (try? store.find(Recipe.self, id: seed.recipeID))?.method
       return BrewDraft(
         sourceKey: seed.sessionKey, methodID: method?.id, recipeID: seed.recipeID,
-        doseG: seed.doseG, waterG: seed.waterG, tempC: seed.tempC, totalTimeS: seed.totalTimeS,
+        doseG: seed.actualDoseG ?? seed.doseG, waterG: seed.actualWaterG ?? seed.waterG,
+        tempC: seed.tempC, totalTimeS: seed.totalTimeS,
         grindSetting: seed.grindSetting, targets: seed.targets, endedEarly: seed.endedEarly,
-        beans: seed.beanName.map { [DraftBean(beanID: seed.beanID, name: $0, grams: seed.doseG)] },
+        beans: seed.blend.isEmpty
+          ? seed.beanName.map {
+            [DraftBean(beanID: seed.beanID, name: $0, grams: seed.actualDoseG ?? seed.doseG)]
+          } : seed.blend,
         // A run started without a grinder (a roaster's recipe) still logs the one used last.
-        grinderID: seed.grinderID ?? rememberedGrinder(store, defaults))
+        grinderID: seed.grinderID ?? rememberedGrinder(store, defaults),
+        yieldG: seed.yieldG, repeatSourceID: seed.repeatSourceID)
     }
     let remembered = defaults.string(forKey: lastMethodKey).flatMap(UUID.init(uuidString:))
     let visible = (try? store.context.fetch(FetchDescriptor<BrewMethod>())) ?? []
@@ -183,11 +221,12 @@ final class BrewFormModel {
     BrewMath.ratioLabel(BrewMath.ratio(doseG: draft.doseG, waterG: draft.waterG))
   }
 
-  /// Extraction yield in percent, with the beverage taken as the water poured.
-  /// shortcut: ignores water the grounds keep, upgrade when a beverage weight is logged.
+  /// Prefer measured output and fall back to water poured for unmeasured cups.
   var extractionLabel: String? {
-    BrewMath.extractionYield(tds: draft.tds, beverageG: draft.waterG, doseG: draft.doseG)
-      .map { String(format: "%.1f%%", $0) }
+    BrewMath.extractionYield(
+      tds: draft.tds, beverageG: draft.yieldG ?? draft.waterG, doseG: draft.doseG
+    )
+    .map { String(format: "%.1f%%", $0) }
   }
 
   var canSave: Bool { draft.canSave && !isSaving && savedBrewID == nil }
@@ -486,6 +525,7 @@ final class BrewFormModel {
     brew.snapshotRecipe()
     brew.doseG = draft.doseG
     brew.waterG = draft.waterG
+    brew.yieldG = draft.yieldG
     brew.tempC = draft.tempC
     brew.totalTimeS = draft.totalTimeS
     brew.tds = draft.tds
@@ -498,6 +538,7 @@ final class BrewFormModel {
     brew.ratingTenths = draft.ratingTenths == 0 ? nil : draft.ratingTenths
     brew.notes = draft.notes
     brew.photo = draft.photo
+    if !isEditing { brew.repeatSourceID = draft.repeatSourceID ?? repeatingID }
     brew.targetsJSON = draft.targets.flatMap { try? JSONEncoder().encode($0) }
     brew.grinder = draft.grinderID.flatMap { try? store.find(Grinder.self, id: $0) }
     if let beans = draft.beans { applyBeans(beans, to: brew) }
@@ -517,4 +558,9 @@ final class BrewFormModel {
       return use
     }
   }
+}
+
+extension BrewMethod {
+  /// Moka pot shares the espresso style but records water, not espresso output.
+  var recordsOutput: Bool { (builtInKey ?? style.rawValue) == "espresso" }
 }

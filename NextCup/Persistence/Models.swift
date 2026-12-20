@@ -42,7 +42,7 @@ final class Brew: Identified {
   var date: Date = Date()
   var doseG: Double?
   var waterG: Double?
-  /// Unused: espresso output weight is kept in `waterG`. Kept so the schema stays valid.
+  /// Measured beverage weight when separate from water. Espresso output stays in `waterG`.
   var yieldG: Double?
   var grindSetting: String?
   var grindValue: Double?
@@ -67,6 +67,8 @@ final class Brew: Identified {
   /// The recipe as it was brewed (`RecipeSnapshot` as JSON), so the journal still names it,
   /// and can save it again, after the recipe is deleted.
   var recipeSnapshotJSON: Data?
+  /// Exact source of Brew Again, independent of the recipe and later brews.
+  var repeatSourceID: UUID?
 
   /// Every taste picked, the first one first.
   var verdicts: [Verdict] {

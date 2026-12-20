@@ -1,4 +1,5 @@
 import NextCupKit
+import SwiftData
 import SwiftUI
 import UIKit
 
@@ -15,6 +16,8 @@ struct TimerView: View {
   /// Set once the brew from this run is saved, so it cannot be logged twice.
   @State private var logged = false
   @State private var confirmsEnd = false
+  @State private var editingWeights = false
+  @State private var corrected: BrewFormSeed?
   @State private var finishedShown = false
   @State private var laterError: String?
   /// The phone's volume is all the way down while the brew's sound is on.
@@ -26,6 +29,10 @@ struct TimerView: View {
   /// When the big button was last pressed: a second tap right behind it is a slip of a wet
   /// thumb, not a wish to pause the brew just started or to leave the finish unread.
   @State private var lastPrimaryTap = Date.distantPast
+  static let countdownKey = "timer.useCountdown"
+  @AppStorage(TimerView.countdownKey) private var useCountdown = false
+  @State private var startDeadline: ContinuousClock.Instant?
+  @State private var secondsLeft = 3
   @AppStorage(UnitStorage.weightKey) private var weightUnit = WeightUnit.grams.rawValue
   @AppStorage(UnitStorage.temperatureKey) private var temperatureUnit = TemperatureUnit.celsius
     .rawValue
@@ -92,6 +99,25 @@ struct TimerView: View {
             if session.outcome != nil {
               Spacer(minLength: 0)
               finishedBanner
+              if !logged, let run = finishedSeed {
+                Button {
+                  editingWeights = true
+                } label: {
+                  Label("Adjust measurements", systemImage: "slider.horizontal.3")
+                    .frame(minHeight: DS.Size.minTap)
+                }
+                .accessibilityIdentifier("timer.adjust")
+                .sheet(isPresented: $editingWeights) {
+                  FinishWeights(run: run, units: units, espresso: setup.methodKey == "espresso") {
+                    corrected = $0
+                  }
+                }
+                if let corrected {
+                  Text(corrected.measurementSummary(units, espresso: setup.methodKey == "espresso"))
+                    .font(.subheadline).foregroundStyle(DS.ink2)
+                    .multilineTextAlignment(.center)
+                }
+              }
               Spacer(minLength: 0)
             } else {
               instruction
@@ -130,6 +156,19 @@ struct TimerView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbarVisibility(.hidden, for: .tabBar)
     .toolbar {
+      if state.phase == .notStarted {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button {
+            useCountdown.toggle()
+          } label: {
+            Label("3s", systemImage: useCountdown ? "3.circle.fill" : "3.circle")
+          }
+          .accessibilityLabel("Three-second countdown")
+          .accessibilityValue(useCountdown ? "On" : "Off")
+          .accessibilityIdentifier("timer.delay")
+          .disabled(startDeadline != nil)
+        }
+      }
       ToolbarItem(placement: .topBarTrailing) {
         Button {
           sound.toggle()
@@ -153,7 +192,20 @@ struct TimerView: View {
     } message: {
       Text("The time reached so far is kept and goes into the journal entry.")
     }
-    .accessibilityIdentifier("timer.screen")
+    .background { Color.clear.accessibilityElement().accessibilityIdentifier("timer.screen") }
+    .task(id: startDeadline) {
+      guard let deadline = startDeadline else { return }
+      for remaining in (1...3).reversed() {
+        secondsLeft = remaining
+        do {
+          try await Task.sleep(until: deadline - .seconds(remaining - 1), clock: .continuous)
+        } catch { return }
+      }
+      guard startDeadline == deadline, !Task.isCancelled, scenePhase == .active else { return }
+      startDeadline = nil
+      lastPrimaryTap = Date()
+      session.start()
+    }
     .task {
       while !Task.isCancelled {
         session.tick()
@@ -164,7 +216,10 @@ struct TimerView: View {
     // Coming back catches up without replaying the cues that were missed, and picks the
     // music back up if the system stopped it while the app was closed.
     .onChange(of: scenePhase) { _, phase in
-      guard phase == .active else { return }
+      guard phase == .active else {
+        startDeadline = nil
+        return
+      }
       session.tick(cues: false)
       if state.phase == .running { BrewAudio.shared.resume() }
     }
@@ -218,6 +273,7 @@ struct TimerView: View {
       }
     #endif
     .onDisappear {
+      startDeadline = nil
       if Self.showing == setup.recipeID { Self.showing = nil }
       UIApplication.shared.isIdleTimerDisabled = false
       BrewAudio.shared.stop()
@@ -717,7 +773,8 @@ struct TimerView: View {
 
   private var primaryTitle: String {
     switch state.phase {
-    case .notStarted: "Start"
+    case .notStarted:
+      startDeadline != nil ? "Cancel · \(secondsLeft)" : (useCountdown ? "Start in 3s" : "Start")
     case .running: state.targetReached ? "Finish brew" : "Pause"
     case .paused: state.targetReached ? "Finish brew" : "Resume"
     case .finished: logged ? "Brew logged" : "Rate after this cup"
@@ -728,7 +785,16 @@ struct TimerView: View {
     guard Date().timeIntervalSince(lastPrimaryTap) > 0.5 else { return }
     lastPrimaryTap = Date()
     switch state.phase {
-    case .notStarted: session.start()
+    case .notStarted:
+      if startDeadline != nil {
+        startDeadline = nil
+      } else if useCountdown {
+        secondsLeft = 3
+        startDeadline = .now + .seconds(3)
+        AccessibilityNotification.Announcement.urgent("Starting in three seconds")
+      } else {
+        session.start()
+      }
     case .running: state.targetReached ? session.finish() : session.pause()
     case .paused: state.targetReached ? session.finish() : session.resume()
     case .finished: rateLater()
@@ -736,7 +802,8 @@ struct TimerView: View {
   }
 
   private var finishedSeed: BrewFormSeed? {
-    session.outcome.map { setup.seed(elapsedS: $0.elapsedS, endedEarly: $0.endedEarly) }
+    corrected
+      ?? session.outcome.map { setup.seed(elapsedS: $0.elapsedS, endedEarly: $0.endedEarly) }
   }
 
   private func rateNow() { seed = finishedSeed }
@@ -800,5 +867,124 @@ private struct Equalizer: View {
     }
     .foregroundStyle(DS.accent)
     .accessibilityHidden(true)
+  }
+}
+
+/// The same run can already have notes if the user backed out of Rate now.
+private struct FinishWeights: View {
+  let run: BrewFormSeed
+  let units: UnitPreferences
+  let espresso: Bool
+  let apply: (BrewFormSeed) -> Void
+  @Environment(\.dismiss) private var dismiss
+  @State private var dose: String
+  @State private var water: String
+  @State private var output: String
+  @State private var failed = false
+
+  init(
+    run: BrewFormSeed, units: UnitPreferences, espresso: Bool,
+    apply: @escaping (BrewFormSeed) -> Void
+  ) {
+    self.run = run
+    self.units = units
+    self.espresso = espresso
+    self.apply = apply
+    let current = DraftStore.all().first { $0.draft.sourceKey == run.sessionKey }?.draft
+    func display(_ grams: Double) -> String {
+      units.displayWeight(grams: grams).formatted(
+        .number.grouping(.never).precision(.fractionLength(0...3)))
+    }
+    _dose = State(initialValue: display(current?.doseG ?? run.actualDoseG ?? run.doseG))
+    _water = State(initialValue: display(current?.waterG ?? run.actualWaterG ?? run.waterG))
+    _output = State(initialValue: (current?.yieldG ?? run.yieldG).map(display) ?? "")
+  }
+
+  private var measured: BrewFormSeed? {
+    var result = run
+    guard let d = units.measuredGrams(dose), let w = units.measuredGrams(water) else { return nil }
+    result.actualDoseG = d
+    result.actualWaterG = w
+    result.yieldG = units.measuredGrams(output)
+    return output.isEmpty || result.yieldG != nil ? result : nil
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section {
+          field("Dose", $dose)
+          if espresso {
+            field("Yield", $water)
+          } else {
+            field("Water", $water)
+            field("Yield", $output)
+          }
+        } footer: {
+          if espresso {
+            Text("Yield is the weight in the cup. Recipe targets stay unchanged.")
+          } else {
+            Text(
+              "Yield is the weight in the cup. Leave it blank if unmeasured. Recipe targets stay unchanged."
+            )
+          }
+        }
+        if measured == nil { Text("Enter weights greater than zero, up to 100 kg.") }
+        if failed { Text("Couldn't update the draft. Try again.") }
+      }
+      .navigationTitle("Measurements")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") {
+            guard let measured else { return }
+            if let store = BrewFormView.draft(for: run) {
+              guard case .draft(var draft) = store.load() else {
+                failed = true
+                return
+              }
+              draft.doseG = measured.actualDoseG
+              draft.waterG = measured.actualWaterG
+              draft.yieldG = measured.yieldG
+              guard case .success = store.save(draft) else {
+                failed = true
+                return
+              }
+            }
+            apply(measured)
+            dismiss()
+          }.disabled(measured == nil)
+        }
+      }
+    }
+  }
+
+  private func field(_ title: String, _ value: Binding<String>) -> some View {
+    LabeledContent(title) {
+      TextField(title, text: value)
+        .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+        .accessibilityIdentifier("timer.measure.\(title)")
+      Text(units.weightSymbol)
+    }
+  }
+}
+
+extension UnitPreferences {
+  func measuredGrams(_ text: String) -> Double? {
+    guard let value = Double(text.replacingOccurrences(of: ",", with: ".")) else { return nil }
+    let grams = grams(fromDisplayWeight: value)
+    return grams.isFinite && grams > 0 && grams <= 100_000 ? grams : nil
+  }
+}
+
+extension BrewFormSeed {
+  fileprivate func measurementSummary(_ units: UnitPreferences, espresso: Bool) -> String {
+    var parts = [
+      "Dose \(RecipeFormat.weight(actualDoseG ?? doseG, units))",
+      "\(espresso ? "Yield" : "Water") \(RecipeFormat.weight(actualWaterG ?? waterG, units))",
+    ]
+    if let yieldG { parts.append("Yield \(RecipeFormat.weight(yieldG, units))") }
+    return parts.joined(separator: " · ")
   }
 }

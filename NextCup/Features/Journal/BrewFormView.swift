@@ -133,6 +133,11 @@ struct BrewFormView: View {
       guard id != nil, let router else { return }
       onSaved?()
       router.showJournal()
+      if model.reviewChanged, model.draft.repeatSourceID != nil,
+        model.draft.verdict != nil || model.draft.ratingTenths > 0
+      {
+        router.comparisonID = id
+      }
     }
     .onChange(of: scenePhase) { _, phase in if phase != .active { model.flushDraft() } }
     .onDisappear { model.flushDraft() }
@@ -210,7 +215,12 @@ struct BrewFormView: View {
           SteelButton(title: "Ask AI for Next Cup", kind: .secondary) { askingNextCup = true }
             .accessibilityHint("Puts an improved recipe called Next Cup on the Brew tab")
             .accessibilityIdentifier("brewform.askNextCup")
-          if let editing { BrewRecipeSection(brew: editing) }
+          if let editing {
+            if let comparison = BrewComparison(brew: editing, store: Store(context: context)) {
+              BrewComparisonCard(comparison: comparison)
+            }
+            BrewRecipeSection(brew: editing)
+          }
         }
         brewedRow(binding.draft.date).disabled(locked)
         if let notice = model.notice { noticeBanner(notice, model) }
@@ -228,7 +238,14 @@ struct BrewFormView: View {
         Group {
           methodPicker(binding.draft, model)
           if !locked { equipment(model, fields) }
-          if let amount = (BrewYield(rawValue: yieldUnit) ?? .ml).amountText(
+          if let output = model.draft.yieldG {
+            Label(
+              "Measured yield · \(RecipeFormat.weight(output, units))",
+              systemImage: "cup.and.saucer.fill"
+            )
+            .font(.subheadline).foregroundStyle(DS.ink2)
+            .accessibilityIdentifier("brewform.amount")
+          } else if let amount = (BrewYield(rawValue: yieldUnit) ?? .ml).amountText(
             doseG: model.draft.doseG, waterG: model.draft.waterG)
           {
             Label("Makes about \(amount)", systemImage: "cup.and.saucer.fill")
@@ -349,11 +366,11 @@ struct BrewFormView: View {
         {
           if !dts.isAccessibilitySize { Spacer(minLength: DS.Space.sm) }
           Button {
-            model.draft.doseG = BrewFormModel.defaultDoseG
-            model.draft.waterG = BrewFormModel.defaultWaterG
+            model.draft.doseG = model.shortcut.dose
+            model.draft.waterG = model.shortcut.water
           } label: {
             Label(
-              "Use \(RecipeFormat.weight(BrewFormModel.defaultDoseG, units)) / \(RecipeFormat.weight(BrewFormModel.defaultWaterG, units))",
+              "Use \(RecipeFormat.weight(model.shortcut.dose, units)) / \(RecipeFormat.weight(model.shortcut.water, units))",
               systemImage: "plus.circle"
             )
             .font(.subheadline.weight(.semibold)).foregroundStyle(DS.signal)
@@ -361,6 +378,9 @@ struct BrewFormView: View {
           }
           .accessibilityHint("Fill the dose and water. You can adjust both before saving.")
           .accessibilityIdentifier("brewform.useDefaults")
+          .onChange(of: model.draft.methodID, initial: true) { _, id in
+            model.refreshShortcut(for: methods.first { $0.id == id })
+          }
         }
       }
       if let seed {
@@ -613,6 +633,7 @@ struct BrewFormView: View {
   }
 
   private func tiles(_ model: BrewFormModel, _ fields: Set<BrewParameter>) -> some View {
+    let output = methods.first { $0.id == model.draft.methodID }?.recordsOutput == true
     let targets = model.draft.targets
     let columns =
       dts.isAccessibilitySize
@@ -624,29 +645,30 @@ struct BrewFormView: View {
         down: {
           model.stepWeight(
             \.doseG, direction: -1, units: units, gramStep: 0.1, ounceStep: 0.01,
-            start: BrewFormModel.defaultDoseG)
+            start: model.shortcut.dose)
         },
         up: {
           model.stepWeight(
             \.doseG, direction: 1, units: units, gramStep: 0.1, ounceStep: 0.01,
-            start: BrewFormModel.defaultDoseG)
+            start: model.shortcut.dose)
         }
       )
       // Holding - or + repeats, so a 30 g / 500 g brew is a hold, not hundreds of taps.
       .buttonRepeatBehavior(.enabled)
       .accessibilityIdentifier("brewform.dose")
       StepperTile(
-        title: "Water", value: weightText(model.draft.waterG), unit: unitText(model.draft.waterG),
+        title: output ? "Yield" : "Water", value: weightText(model.draft.waterG),
+        unit: unitText(model.draft.waterG),
         target: targets?.waterG.map { RecipeFormat.weight($0, units) },
         down: {
           model.stepWeight(
             \.waterG, direction: -1, units: units, gramStep: 1, ounceStep: 0.05,
-            start: BrewFormModel.defaultWaterG)
+            start: model.shortcut.water)
         },
         up: {
           model.stepWeight(
             \.waterG, direction: 1, units: units, gramStep: 1, ounceStep: 0.05,
-            start: BrewFormModel.defaultWaterG)
+            start: model.shortcut.water)
         }
       )
       .buttonRepeatBehavior(.enabled)

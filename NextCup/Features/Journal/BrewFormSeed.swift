@@ -17,6 +17,11 @@ struct BrewFormSeed: Hashable {
   let targetTimeS: Int?
   let endedEarly: Bool
   /// The bean, grinder and grind picked on the Start brew page, if any.
+  var repeatSourceID: UUID?
+  var blend: [DraftBean] = []
+  var actualDoseG: Double?
+  var actualWaterG: Double?
+  var yieldG: Double?
   var beanID: UUID?
   var beanName: String?
   var grinderID: UUID?
