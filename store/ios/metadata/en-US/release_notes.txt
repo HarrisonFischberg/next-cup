@@ -1,1 +1,8 @@
-Browsing and searching your journal is faster, and brew summaries use less memory with long histories.
+After you repeat a brew, compare the settings, taste and rating side by side. Next Cup now keeps a separate recommendation for each bag and brewing method.
+
+• Log your usual dose and water amounts with one tap.
+• Find cups waiting for a tasting, or filter the journal by favorites and grinder.
+• See your last successful grind and an estimate of how many cups are left in each bag.
+• Keep blend proportions when you brew again.
+• Give yourself three seconds to grab the kettle with an optional countdown.
+• Correct your measurements when the timer finishes without changing the recipe.

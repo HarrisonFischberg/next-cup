@@ -41,7 +41,7 @@ final class AppStoreCaptureUITests: XCTestCase {
   }
 
   func testAskAIAndTheNextCupOnTheBrewTab() throws {
-    try launch(["-demoBrews", "-demoBeans", "-fakeNextCupAI"])
+    try launch(["-demoBrews", "-demoBeans", "-demoLinkedBag", "-fakeNextCupAI"])
     let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'journal.row.'"))
       .firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -59,7 +59,7 @@ final class AppStoreCaptureUITests: XCTestCase {
   }
 
   func testStartBrewAndTimer() throws {
-    try launch(["-demoBeans", "-brewMusic", "-timerSpeed", "3"], dark: true)
+    try launch(["-demoBeans", "-brewMusic", "-timerHoldAt", "5"], dark: true)
     app.tabBars.buttons["Brew"].tap()
     element("brew.method.Cone dripper").tap()
     let recipe = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Balanced cone'"))
@@ -69,9 +69,7 @@ final class AppStoreCaptureUITests: XCTestCase {
     XCTAssertTrue(app.buttons["Start brew"].waitForExistence(timeout: 5))
     try shoot("03-start-brew")
     app.buttons["Start brew"].tap()
-    XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 5))
-    app.buttons["Start"].tap()
-    Thread.sleep(forTimeInterval: 5.0 / 3)
+    XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
     try shoot("04-timer")
   }
 
