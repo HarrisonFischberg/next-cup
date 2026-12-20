@@ -147,7 +147,10 @@ struct StartupError: Error, Equatable {
         context, defaults: UserDefaults(suiteName: "nextcup.demo.\(UUID().uuidString)") ?? .standard
       )
       // A dark bag in use, so Explore has a card; `-demoOnlyMethod <key>` keeps one method shown.
-      let bag = Bean(name: "Southern Weather")
+      let linkedName =
+        ProcessInfo.processInfo.arguments.contains("-demoLinkedBag")
+        ? "Geometry" : "Southern Weather"
+      let bag = Bean(name: linkedName)
       bag.roastLevel = .dark
       bag.status = .inUse
       context.insert(bag)
