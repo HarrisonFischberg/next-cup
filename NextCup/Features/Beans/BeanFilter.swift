@@ -93,6 +93,41 @@ struct BeanFilter: Equatable {
   }
 }
 
+/// Beans under one heading, in the order the filter gave them.
+struct BeanSection: Identifiable, Equatable {
+  let title: String
+  var beans: [Bean]
+  var id: String { title }
+
+  /// Bags in use by what their freshness means today, then the other statuses. A name or
+  /// rating order is one list, since groups would break it up.
+  static func sections(_ beans: [Bean], sort: BeanSort, today: Date = .now) -> [BeanSection] {
+    guard !beans.isEmpty else { return [] }
+    switch sort {
+    case .name: return [BeanSection(title: "A to Z", beans: beans)]
+    case .grade: return [BeanSection(title: sort.title, beans: beans)]
+    case .recent, .roastDate: break
+    }
+    let order = [
+      "Ready to brew", "Still resting", "Past peak", "Frozen", "No roast date",
+      BeanStatus.buyAgain.title, BeanStatus.wishlist.title, BeanStatus.finished.title,
+    ]
+    let groups = Dictionary(grouping: beans) { bean in
+      guard bean.status == .inUse else { return bean.status.title }
+      return switch bean.freshness(today: today) {
+      case .peak: "Ready to brew"
+      case .resting: "Still resting"
+      case .pastPeak: "Past peak"
+      case .frozen: "Frozen"
+      case .unknown: "No roast date"
+      }
+    }
+    return order.compactMap { title in
+      groups[title].map { BeanSection(title: title, beans: $0) }
+    }
+  }
+}
+
 // MARK: Display
 
 extension RoastLevel {
@@ -138,6 +173,12 @@ extension Bean {
   var remainingG: Double? {
     BeanStock.remainingG(
       bagWeightG: bagWeightG, usedG: usedG, adjustmentG: remainingAdjustmentG)
+  }
+
+  /// How full the bag is, 0...1; nil when the bag's weight is not known.
+  var fillFraction: Double? {
+    guard let remainingG, let bagWeightG, bagWeightG > 0 else { return nil }
+    return min(max(remainingG / bagWeightG, 0), 1)
   }
 
   var stockLevel: StockLevel {

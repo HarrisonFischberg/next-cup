@@ -273,7 +273,7 @@ struct TasteView: View {
 
   private var actions: some View {
     SteelButton(title: "Save taste") { save() }
-      .disabled(tastes.isEmpty)
+      .disabled(tastes.isEmpty && tenths == 0)
       .accessibilityIdentifier("taste.save")
       .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.sm)
       .background(DS.bg)

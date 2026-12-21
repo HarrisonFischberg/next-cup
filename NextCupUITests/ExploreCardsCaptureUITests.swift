@@ -31,7 +31,8 @@ final class ExploreCardsCaptureUITests: XCTestCase {
     XCTAssertTrue(app.descendants(matching: .any)["flavor.list"].waitForExistence(timeout: 10))
     try shot("flavors")
     app.tabBars.buttons["Beans"].tap()
-    let search = app.searchFields.firstMatch
+    app.descendants(matching: .any)["beans.search"].tap()
+    let search = app.descendants(matching: .any)["beans.search.field"]
     XCTAssertTrue(search.waitForExistence(timeout: 10))
     search.tap()
     search.typeText("Bean 0 Ethiopia\n")

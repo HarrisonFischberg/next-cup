@@ -19,7 +19,7 @@ final class JournalRecipeUITests: XCTestCase {
       let app = XCUIApplication()
       app.launchArguments = [
         "-inMemoryStore", "-demoBrews", "-fakeNextCupAI", "-resetNavigationState", "-resetDraft",
-        "-appStyle", style,
+        "-appStyle", style, "-journal.layout", "list",
       ]
       app.launch()
 

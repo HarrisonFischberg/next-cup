@@ -29,6 +29,7 @@ final class BagPhotoCaptureUITests: XCTestCase {
     app.tabBars.buttons["Beans"].tap()
     XCTAssertTrue(element("beans.add").waitForExistence(timeout: 10))
     element("beans.add").tap()
+    element("beans.add.manual").tap()
     XCTAssertTrue(element("beans.editor.scan").waitForExistence(timeout: 5))
     element("beans.editor.scan").coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
     let library = app.descendants(matching: .any)["Choose from library"].firstMatch

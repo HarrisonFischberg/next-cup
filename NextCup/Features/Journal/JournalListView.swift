@@ -3,19 +3,23 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-/// S01: the journal. Newest brews first, searchable, filterable by method,
-/// bean, grinder and favorite status, with the filter and order remembered. Delete is a swipe (or the row's
-/// menu, or a VoiceOver action) followed by an Undo toast: the brew is only
-/// removed from the store once the toast times out or the screen is left.
+/// S01: the journal. Newest brews first under their month, as cups on a shelf or as cards,
+/// searchable, filterable by method, bean, grinder and favorite status, with the layout, filter
+/// and order remembered. Delete is in a brew's menu (a swipe on a card, or a VoiceOver action)
+/// followed by an Undo toast: the brew is only removed from the store once the toast times out
+/// or the screen is left.
 struct JournalListView: View {
   let router: AppRouter
 
   @Environment(\.modelContext) private var context
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dts
   @Query(sort: \Brew.date, order: .reverse) private var brews: [Brew]
   @Query(sort: \BrewMethod.sortOrder) private var methods: [BrewMethod]
   @State private var search = ""
+  /// Handed to the cups, so "Today" moves on overnight.
+  @State private var today = Date.now
   @State private var pendingDelete: UUID?
   /// An Unsaved Brew discarded and waiting out the same Undo window; its file goes after.
   @State private var pendingDiscard: SavedDraft?
@@ -32,6 +36,7 @@ struct JournalListView: View {
   @AppStorage(JournalStorage.favoritesKey) private var favoritesOnly = false
   @State private var showPending = false
   @AppStorage(JournalStorage.sortKey) private var sortChoice = JournalSort.newest.rawValue
+  @AppStorage(JournalStorage.layoutKey) private var layout = JournalLayout.shelf
   @AppStorage(GettingStartedCard.dismissedKey) private var gettingStartedDismissed = false
   @AppStorage(UnitStorage.weightKey) private var weightUnit = WeightUnit.grams.rawValue
   @AppStorage(UnitStorage.temperatureKey) private var temperatureUnit = TemperatureUnit.celsius
@@ -77,22 +82,11 @@ struct JournalListView: View {
     Group {
       if logged.isEmpty {
         ScrollView {
-          header.padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.sm)
           if !unsaved.isEmpty {
             LazyVStack(alignment: .leading, spacing: DS.Space.sm) {
               unsavedHeader
               ForEach(unsaved) { entry in
-                Button {
-                  openUnsaved(entry)
-                } label: {
-                  UnsavedBrewRow(entry: entry, methods: methods)
-                    .background(
-                      RoundedRectangle(cornerRadius: max(DS.radius, 18), style: .continuous)
-                        .fill(DS.paper))
-                }
-                .buttonStyle(PressableStyle())
-                .padding(.horizontal, DS.Space.lg)
-                .contextMenu { discardButton(entry) }
+                unsavedCard(entry)
               }
             }
           }
@@ -101,53 +95,32 @@ struct JournalListView: View {
               title: "No brews yet",
               message: "Log a brew and it will be listed here, newest first.",
               actionTitle: "Log a brew", action: { router.open(.newBrew) })
+            importButton
           } else {
             GettingStartedCard(
               logBrew: { router.open(.newBrew) }, importPage: { showImport = true })
           }
         }
       } else {
-        list(shown, logged: logged)
+        list(shown, logged: logged, sort: filter.sort)
       }
     }
     .background(DS.bg)
-    .searchable(
-      text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search brews"
-    )
     .safeAreaInset(edge: .top, spacing: 0) {
-      if !logged.isEmpty { filterBar(filter, beanNames: beanNames, grinders: grinders) }
+      VStack(spacing: 0) {
+        CollectionHeader(
+          title: "Journal", id: "journal", searchPrompt: "Search brews", search: $search,
+          canSearch: !logged.isEmpty
+        ) { addButton }
+        if !logged.isEmpty { controls(filter, beanNames: beanNames, grinders: grinders) }
+      }
+      .background(DS.bg)
     }
     .safeAreaInset(edge: .bottom, spacing: 0) { toast }
-    .toolbar {
-      if !logged.isEmpty || gettingStartedDismissed {
-        ToolbarItem(placement: .topBarLeading) {
-          Button("Import a journal page", systemImage: "doc.viewfinder") { showImport = true }
-            .accessibilityIdentifier("journal.scan")
-        }
-      }
-      ToolbarItem(placement: .primaryAction) { SettingsGear(id: "journal.settings") }
-      ToolbarItem(placement: .primaryAction) {
-        // A tap logs a brew at once; holding opens the other ways to add one.
-        Menu {
-          Button("Log a brew", systemImage: "plus") { router.open(.newBrew) }
-          Button("Import a journal page", systemImage: "doc.text.viewfinder") {
-            showImport = true
-          }
-          .accessibilityIdentifier("journal.import.menu")
-        } label: {
-          Image(systemName: "plus")
-        } primaryAction: {
-          router.open(.newBrew)
-        }
-        .accessibilityLabel("Log a brew")
-        .accessibilityHint("Hold for more ways to add a brew")
-        .accessibilityAction(named: "Import a journal page") { showImport = true }
-        .accessibilityIdentifier("journal.add")
-      }
-    }
+    // The page draws its own title, search and buttons, so the bar would only be an empty strip.
     .navigationTitle("Journal")
-    .toolbar(removing: .title)
-    .navigationBarTitleDisplayMode(.inline)
+    .toolbar(.hidden, for: .navigationBar)
+    .scrollDismissesKeyboard(.immediately)
     // A marker, not an identifier on the list: that would replace the
     // identifiers of the rows inside it.
     .background {
@@ -160,8 +133,14 @@ struct JournalListView: View {
       NextCupAIView(brew: brew) { askingNextCup = nil }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase != .active { commitPendingDelete() } else { loadUnsaved() }
+      if phase != .active {
+        commitPendingDelete()
+      } else {
+        today = .now
+        loadUnsaved()
+      }
     }
+    .onDayChange { today = .now }
     .onAppear(perform: loadUnsaved)
     .onReceive(NotificationCenter.default.publisher(for: DraftStore.didChange)) { _ in
       loadUnsaved()
@@ -170,17 +149,61 @@ struct JournalListView: View {
     .onDisappear { commitPendingDelete() }
   }
 
-  private var header: some View { PageHeader("Journal") }
+  private var addButton: some View {
+    // A tap logs a brew at once; holding opens the other ways to add one.
+    Menu {
+      Button("Log a brew", systemImage: "plus") { router.open(.newBrew) }
+      Button("Import a journal page", systemImage: "doc.text.viewfinder") { showImport = true }
+        .accessibilityIdentifier("journal.import.menu")
+    } label: {
+      CollectionAddLabel()
+    } primaryAction: {
+      router.open(.newBrew)
+    }
+    .accessibilityLabel("Log a brew")
+    .accessibilityHint("Hold for more ways to add a brew")
+    .accessibilityAction(named: "Import a journal page") { showImport = true }
+    .accessibilityIdentifier("journal.add")
+  }
 
   // MARK: List
 
-  private func list(_ shown: [Brew], logged: [Brew]) -> some View {
+  @ViewBuilder private func list(_ shown: [Brew], logged: [Brew], sort: JournalSort) -> some View {
+    let sections = JournalSection.sections(shown, sort: sort, now: today)
+    switch layout {
+    case .shelf:
+      // Not a List: its rows bring up one menu each, and here every cup has its own.
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          lead(shown, logged: logged)
+          ForEach(sections) { section in
+            heading(section)
+            shelves(section)
+          }
+          importButton
+        }
+      }
+    case .list:
+      List {
+        lead(shown, logged: logged)
+        ForEach(sections) { section in
+          heading(section)
+          ForEach(section.brews) { card($0) }
+        }
+        importButton
+      }
+      .listStyle(.plain)
+      .scrollContentBackground(.hidden)
+      .environment(\.defaultMinListRowHeight, DS.Size.minTap)
+    }
+  }
+
+  /// What comes before the past brews, on the shelf and in the list: a problem, brews to
+  /// finish, the last comparison, and cups to taste. Rows pad themselves, so both agree.
+  @ViewBuilder private func lead(_ shown: [Brew], logged: [Brew]) -> some View {
     let featured = logged.first.flatMap { TodayCard.applies(to: $0) ? $0 : nil }
     let pending = JournalFilter.pendingTastings(in: logged, featuredID: featured?.id)
-    return List {
-      header
-        .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.sm)
-        .listRowInsets(EdgeInsets()).listRowBackground(DS.bg).listRowSeparator(.hidden)
+    Group {
       if let deleteError {
         StateBanner(kind: .error, message: deleteError, actionTitle: "Dismiss") {
           self.deleteError = nil
@@ -190,34 +213,21 @@ struct JournalListView: View {
         .listRowBackground(DS.bg)
       }
       // Unsaved brews lead the journal: they still need finishing, so they sit above the
-      // cards and Past Brews. Once saved, a brew joins Past Brews in date order.
+      // cards and the past brews. Once saved, a brew joins its month in date order.
       if !unsaved.isEmpty {
         unsavedHeader
           .listRowInsets(EdgeInsets()).listRowBackground(DS.bg).listRowSeparator(.hidden)
       }
       ForEach(unsaved) { entry in
-        Button {
-          openUnsaved(entry)
-        } label: {
-          UnsavedBrewRow(entry: entry, methods: methods)
-        }
-        .buttonStyle(PressableStyle())
-        .listRowInsets(
-          EdgeInsets(
-            top: DS.Space.xs, leading: DS.Space.lg, bottom: DS.Space.xs,
-            trailing: DS.Space.lg + DS.Space.md)
-        )
-        .listRowBackground(
-          RoundedRectangle(cornerRadius: max(DS.radius, 18), style: .continuous).fill(DS.paper)
-            .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.xs)
-        )
-        .listRowSeparator(.hidden)
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) { discardButton(entry) }
-        .contextMenu { discardButton(entry) }
-        .accessibilityAction(named: "Discard") { discard(entry) }
+        unsavedCard(entry)
+          .padding(.vertical, DS.Space.xs)
+          .listRowInsets(EdgeInsets()).listRowBackground(DS.bg).listRowSeparator(.hidden)
+          .swipeActions(edge: .trailing, allowsFullSwipe: false) { discardButton(entry) }
       }
       if let id = router.comparisonID {
-        RecentComparison(id: id).listRowSeparator(.hidden).listRowBackground(DS.bg)
+        RecentComparison(id: id)
+          .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.sm)
+          .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(DS.bg)
       }
       if let last = featured {
         TodayCard(brew: last) { router.open(.taste(last.id)) }
@@ -244,106 +254,170 @@ struct JournalListView: View {
           actionTitle: "Clear filters", action: clearFilters
         )
         .listRowBackground(DS.bg).listRowSeparator(.hidden)
-      } else {
-        Text("Past Brews").font(.system(.title2, design: .serif, weight: .medium))
-          .foregroundStyle(DS.ink).accessibilityAddTraits(.isHeader)
-          .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.md)
-          .listRowInsets(EdgeInsets()).listRowBackground(DS.bg).listRowSeparator(.hidden)
-          .accessibilityIdentifier("journal.past")
-      }
-      ForEach(shown) { brew in
-        NavigationLink(value: DeepLink.brew(brew.id)) {
-          BrewRow(brew: brew, units: units)
-        }
-        // Each brew is its own soft card, spaced from the next, with no rule between. The
-        // wider trailing inset keeps the row's chevron inside the card.
-        .listRowInsets(
-          EdgeInsets(
-            top: DS.Space.xs, leading: DS.Space.lg, bottom: DS.Space.xs,
-            trailing: DS.Space.lg + DS.Space.md)
-        )
-        .listRowBackground(
-          RoundedRectangle(cornerRadius: max(DS.radius, 18), style: .continuous).fill(DS.paper)
-            .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.xs)
-        )
-        .listRowSeparator(.hidden)
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-          Button {
-            brewAgain(brew)
-          } label: {
-            Label("Brew again", systemImage: "arrow.counterclockwise")
-          }
-          .tint(DS.ink)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-          Button(role: .destructive) {
-            delete(brew)
-          } label: {
-            Label("Delete", systemImage: "trash")
-          }
-        }
-        .contextMenu {
-          Button {
-            toggleFavorite(brew)
-          } label: {
-            Label(
-              brew.isFavorite ? "Unfavorite" : "Favorite",
-              systemImage: brew.isFavorite ? "star.slash" : "star")
-          }
-          .accessibilityIdentifier("journal.favorite")
-          if let action = BrewRecipeAction(brew) {
-            Button {
-              perform(action, on: brew)
-            } label: {
-              Label(action.title, systemImage: action.symbol)
-            }
-            .accessibilityIdentifier(action.identifier)
-          }
-          Button {
-            brewAgain(brew)
-          } label: {
-            Label("Brew again", systemImage: "arrow.counterclockwise")
-          }
-          Button {
-            askingNextCup = brew
-          } label: {
-            Label("Ask AI for Next Cup", systemImage: "sparkles")
-          }
-          .accessibilityIdentifier("journal.askNextCup")
-          Button {
-            router.journalPath.append(.brew(brew.id))
-          } label: {
-            Label("Edit", systemImage: "pencil")
-          }
-          Button(role: .destructive) {
-            delete(brew)
-          } label: {
-            Label("Delete", systemImage: "trash")
-          }
-        }
-        .accessibilityAction(named: brew.isFavorite ? "Unfavorite" : "Favorite") {
-          toggleFavorite(brew)
-        }
-        .accessibilityActions {
-          if let action = BrewRecipeAction(brew) {
-            Button(action.title) { perform(action, on: brew) }
-          }
-        }
-        .accessibilityAction(named: "Brew again") { brewAgain(brew) }
-        .accessibilityAction(named: "Ask AI for Next Cup") { askingNextCup = brew }
-        .accessibilityAction(named: "Delete") { delete(brew) }
-        .accessibilityIdentifier("journal.row.\(brew.id.uuidString)")
       }
     }
-    .listStyle(.plain)
-    .scrollContentBackground(.hidden)
-    .environment(\.defaultMinListRowHeight, DS.Size.minTap)
+  }
+
+  private func heading(_ section: JournalSection) -> some View {
+    CollectionHeading(section.title)
+      .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.md)
+      .padding(.bottom, DS.Space.xs)
+      .listRowInsets(EdgeInsets()).listRowBackground(DS.bg).listRowSeparator(.hidden)
+      .accessibilityIdentifier("journal.past")
+  }
+
+  /// Holding the plus offers this too; here it can be seen.
+  private var importButton: some View {
+    Button("Import a journal page", systemImage: "doc.viewfinder") { showImport = true }
+      .font(.subheadline.weight(.semibold)).foregroundStyle(DS.accent)
+      .frame(maxWidth: .infinity, minHeight: DS.Size.minTap)
+      .buttonStyle(PressableStyle())
+      .padding(.vertical, DS.Space.sm)
+      .listRowBackground(DS.bg).listRowSeparator(.hidden)
+      .accessibilityIdentifier("journal.scan")
+  }
+
+  /// Three cups to a shelf, two at the accessibility text sizes.
+  private func shelves(_ section: JournalSection) -> some View {
+    let count = dts.isAccessibilitySize ? 2 : 3
+    return ForEach(Array(section.shelves(of: count).enumerated()), id: \.offset) { _, shelf in
+      HStack(alignment: .top, spacing: 0) {
+        ForEach(shelf) { brew in
+          brewActions(brew) {
+            Button {
+              let link: DeepLink = brew.isRated ? .brew(brew.id) : .taste(brew.id)
+              // A second quick tap lands before the push and must not open it twice.
+              if router.journalPath.last != link { router.journalPath.append(link) }
+            } label: {
+              ShelfCell(brew: brew, today: today)
+            }
+            .buttonStyle(PressableStyle())
+          }
+          .accessibilityIdentifier("journal.row.\(brew.id.uuidString)")
+        }
+        // The shelf runs on under the places still free.
+        ForEach(shelf.count..<count, id: \.self) { _ in ShelfCell.Empty() }
+      }
+      .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.md)
+    }
+  }
+
+  private func card(_ brew: Brew) -> some View {
+    brewActions(brew) {
+      NavigationLink(value: DeepLink.brew(brew.id)) {
+        BrewRow(brew: brew, units: units)
+      }
+    }
+    // Each brew is its own soft card, spaced from the next, with no rule between. The
+    // wider trailing inset keeps the row's chevron inside the card.
+    .listRowInsets(
+      EdgeInsets(
+        top: DS.Space.xs, leading: DS.Space.lg, bottom: DS.Space.xs,
+        trailing: DS.Space.lg + DS.Space.md)
+    )
+    .listRowBackground(
+      RoundedRectangle(cornerRadius: max(DS.radius, 18), style: .continuous).fill(DS.paper)
+        .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.xs)
+    )
+    .listRowSeparator(.hidden)
+    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+      Button {
+        brewAgain(brew)
+      } label: {
+        Label("Brew again", systemImage: "arrow.counterclockwise")
+      }
+      .tint(DS.ink)
+    }
+    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+      Button(role: .destructive) {
+        delete(brew)
+      } label: {
+        Label("Delete", systemImage: "trash")
+      }
+    }
+    .accessibilityIdentifier("journal.row.\(brew.id.uuidString)")
+  }
+
+  /// A brew's long-press menu and VoiceOver actions, the same on its cup and on its card.
+  private func brewActions(_ brew: Brew, @ViewBuilder on content: () -> some View) -> some View {
+    content()
+      .contextMenu {
+        Button {
+          toggleFavorite(brew)
+        } label: {
+          Label(
+            brew.isFavorite ? "Unfavorite" : "Favorite",
+            systemImage: brew.isFavorite ? "star.slash" : "star")
+        }
+        .accessibilityIdentifier("journal.favorite")
+        if let action = BrewRecipeAction(brew) {
+          Button {
+            perform(action, on: brew)
+          } label: {
+            Label(action.title, systemImage: action.symbol)
+          }
+          .accessibilityIdentifier(action.identifier)
+        }
+        Button {
+          brewAgain(brew)
+        } label: {
+          Label("Brew again", systemImage: "arrow.counterclockwise")
+        }
+        Button {
+          askingNextCup = brew
+        } label: {
+          Label("Ask AI for Next Cup", systemImage: "sparkles")
+        }
+        .accessibilityIdentifier("journal.askNextCup")
+        Button {
+          router.journalPath.append(.brew(brew.id))
+        } label: {
+          Label("Edit", systemImage: "pencil")
+        }
+        Button(role: .destructive) {
+          delete(brew)
+        } label: {
+          Label("Delete", systemImage: "trash")
+        }
+      }
+      .accessibilityAction(named: brew.isFavorite ? "Unfavorite" : "Favorite") {
+        toggleFavorite(brew)
+      }
+      .accessibilityActions {
+        if let action = BrewRecipeAction(brew) {
+          Button(action.title) { perform(action, on: brew) }
+        }
+      }
+      .accessibilityAction(named: "Brew again") { brewAgain(brew) }
+      .accessibilityAction(named: "Ask AI for Next Cup") { askingNextCup = brew }
+      .accessibilityAction(named: "Edit") { router.journalPath.append(.brew(brew.id)) }
+      .accessibilityAction(named: "Delete") { delete(brew) }
   }
 
   // MARK: Pending tastings
 
-  private func pendingSection(_ pending: [Brew]) -> some View {
-    DisclosureGroup(isExpanded: $showPending) {
+  /// A row that opens and closes the ones under it, each a row of its own so a long list of
+  /// imported brews is built as it scrolls in.
+  @ViewBuilder private func pendingSection(_ pending: [Brew]) -> some View {
+    Button {
+      withAnimation(DS.Motion.enter(reduceMotion)) { showPending.toggle() }
+    } label: {
+      HStack {
+        Label("Pending tastings · \(pending.count)", systemImage: "cup.and.saucer")
+          .font(.body.weight(.semibold)).foregroundStyle(DS.ink)
+        Spacer(minLength: DS.Space.sm)
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+          .foregroundStyle(DS.accent).rotationEffect(.degrees(showPending ? 90 : 0))
+          .accessibilityHidden(true)
+      }
+      .frame(minHeight: DS.Size.minTap).contentShape(Rectangle())
+    }
+    .buttonStyle(PressableStyle())
+    .accessibilityValue(showPending ? "Expanded" : "Collapsed")
+    .accessibilityIdentifier("journal.pendingTastings")
+    .padding(.horizontal, DS.Space.lg)
+    .listRowInsets(EdgeInsets()).listRowBackground(DS.bg).listRowSeparator(.hidden)
+    if showPending {
       ForEach(pending) { brew in
         Button {
           router.open(.taste(brew.id))
@@ -357,31 +431,53 @@ struct JournalListView: View {
             Text(bean == nil ? date : (method.map { "\($0) · " } ?? "") + date)
               .font(.subheadline).foregroundStyle(DS.ink2)
           }
+          .padding(.vertical, DS.Space.sm)
           .frame(maxWidth: .infinity, minHeight: DS.Size.minTap, alignment: .leading)
           .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .accessibilityHint("Opens this brew for tasting")
         .accessibilityIdentifier("journal.taste.\(brew.id)")
-        .listRowBackground(DS.paper)
+        .padding(.horizontal, DS.Space.lg)
+        .listRowInsets(EdgeInsets()).listRowBackground(DS.bg).listRowSeparator(.hidden)
       }
-    } label: {
-      Label("Pending tastings · \(pending.count)", systemImage: "cup.and.saucer")
-        .font(.body.weight(.semibold)).foregroundStyle(DS.ink)
-        .frame(minHeight: DS.Size.minTap)
-        .accessibilityIdentifier("journal.pendingTastings")
     }
-    .tint(DS.signal).listRowBackground(DS.bg).listRowSeparator(.hidden)
   }
 
   // MARK: Filter bar
 
-  /// Name the active filter count so a filtered list never looks like missing brews.
-  private func filterBar(_ active: JournalFilter, beanNames: [String], grinders: [Grinder])
+  /// Shelf or cards on the left; on the right the last brew again, and the filter, which names
+  /// how many are on so a filtered journal never looks like missing brews.
+  private func controls(_ active: JournalFilter, beanNames: [String], grinders: [Grinder])
     -> some View
   {
     let count = active.activeCount
-    return HStack {
+    return HStack(spacing: DS.Space.sm) {
+      Picker("Layout", selection: $layout) {
+        ForEach(JournalLayout.allCases) { Text($0.title).tag($0) }
+      }
+      .pickerStyle(.segmented).frame(width: 148)
+      .accessibilityIdentifier("journal.layout")
+      Spacer(minLength: 0)
+      if let last = logged.first, count == 0, search.isEmpty,
+        !DS.isBloom, !TodayCard.applies(to: last)
+      {
+        Button {
+          brewAgain(last)
+        } label: {
+          ViewThatFits(in: .horizontal) {
+            Label("Repeat last", systemImage: "arrow.counterclockwise")
+              .fixedSize(horizontal: true, vertical: false)
+            Image(systemName: "arrow.counterclockwise")
+          }
+          .font(.subheadline.weight(.semibold))
+          .frame(minWidth: DS.Size.minTap, minHeight: DS.Size.minTap)
+        }
+        .foregroundStyle(DS.signal)
+        .accessibilityLabel("Repeat last")
+        .accessibilityHint(last.beanNames.first ?? last.method?.name ?? "Latest brew")
+        .accessibilityIdentifier("journal.repeatLast")
+      }
       Menu {
         Toggle("Favorites only", systemImage: "star", isOn: $favoritesOnly)
           .accessibilityIdentifier("journal.filter.favorites")
@@ -437,41 +533,14 @@ struct JournalListView: View {
           Button("Clear filters", systemImage: "xmark.circle", action: clearFilters)
         }
       } label: {
-        Label(
-          count > 0 ? "Filter · \(count) on" : "Filter · \(active.sort.title)",
-          systemImage: "line.3.horizontal.decrease"
-        )
-        .font(.subheadline.weight(.semibold)).foregroundStyle(count > 0 ? DS.ink : DS.ink2)
-        .padding(.horizontal, DS.Space.md)
-        .frame(minHeight: DS.Size.minTap)
-        .overlay(Capsule().strokeBorder(DS.line, lineWidth: 1))
+        CollectionFilterLabel(text: count > 0 ? "\(count) on" : nil)
       }
       .accessibilityLabel("Filter")
       .accessibilityValue(count > 0 ? "\(count) on, \(active.sort.title)" : active.sort.title)
       .accessibilityIdentifier("journal.filter")
-      Spacer(minLength: DS.Space.xs)
-      if let last = logged.first, count == 0, search.isEmpty,
-        !DS.isBloom, !TodayCard.applies(to: last)
-      {
-        Button {
-          brewAgain(last)
-        } label: {
-          ViewThatFits(in: .horizontal) {
-            Label("Repeat last", systemImage: "arrow.counterclockwise")
-              .fixedSize(horizontal: true, vertical: false)
-            Image(systemName: "arrow.counterclockwise")
-          }
-          .font(.subheadline.weight(.semibold))
-          .frame(minWidth: DS.Size.minTap, minHeight: DS.Size.minTap)
-        }
-        .foregroundStyle(DS.signal)
-        .accessibilityLabel("Repeat last")
-        .accessibilityHint(last.beanNames.first ?? last.method?.name ?? "Latest brew")
-        .accessibilityIdentifier("journal.repeatLast")
-      }
     }
+    .dynamicTypeSize(...DS.displayCap)
     .padding(.horizontal, DS.Space.lg).padding(.vertical, DS.Space.xs)
-    .background(DS.bg)
   }
 
   // MARK: Unsaved brews
@@ -485,6 +554,20 @@ struct JournalListView: View {
     }
     .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.lg)
     .accessibilityIdentifier("journal.unsaved")
+  }
+
+  private func unsavedCard(_ entry: SavedDraft) -> some View {
+    Button {
+      openUnsaved(entry)
+    } label: {
+      UnsavedBrewRow(entry: entry, methods: methods)
+        .background(
+          RoundedRectangle(cornerRadius: max(DS.radius, 18), style: .continuous).fill(DS.paper))
+    }
+    .buttonStyle(PressableStyle())
+    .contextMenu { discardButton(entry) }
+    .accessibilityAction(named: "Discard") { discard(entry) }
+    .padding(.horizontal, DS.Space.lg)
   }
 
   private func discardButton(_ entry: SavedDraft) -> some View {
@@ -649,49 +732,17 @@ enum JournalStorage {
   static let grinderKey = "journal.filter.grinder"
   static let favoritesKey = "journal.filter.favorites"
   static let sortKey = "journal.sort"
+  static let layoutKey = "journal.layout"
 
-  /// Forgets the remembered filter and order (UI tests start from a known list).
+  /// Forgets the remembered filter, order and layout (UI tests start from a known list).
   static func reset(_ defaults: UserDefaults = .standard) {
-    for key in [methodKey, beanKey, grinderKey, favoritesKey, sortKey] {
+    for key in [methodKey, beanKey, grinderKey, favoritesKey, sortKey, layoutKey] {
       defaults.removeObject(forKey: key)
     }
   }
 }
 
 // MARK: Pieces
-
-/// A bordered menu button that names what it filters and what is chosen.
-struct FilterMenu<Content: View>: View {
-  let title: String
-  let value: String
-  @ViewBuilder let content: Content
-
-  var body: some View {
-    Menu {
-      content
-    } label: {
-      HStack(spacing: DS.Space.sm) {
-        VStack(alignment: .leading, spacing: 0) {
-          Text(title.uppercased()).font(DS.Font.label).foregroundStyle(DS.ink2)
-          Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(DS.ink).lineLimit(1)
-        }
-        Spacer(minLength: DS.Space.xs)
-        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
-          .foregroundStyle(DS.ink).accessibilityHidden(true)
-      }
-      .padding(.horizontal, DS.Space.md).padding(.vertical, DS.Space.xs)
-      .frame(maxWidth: .infinity, minHeight: DS.Size.minTap, alignment: .leading)
-      .glassEffect(
-        .regular.tint(DS.paper.opacity(0.6)), in: RoundedRectangle(cornerRadius: DS.controlRadius)
-      )
-      .overlay(
-        RoundedRectangle(cornerRadius: DS.controlRadius)
-          .strokeBorder(DS.line, lineWidth: DS.isBloom ? 1 : DS.rule))
-    }
-    .accessibilityLabel(title)
-    .accessibilityValue(value)
-  }
-}
 
 /// A brew left without saving: what it is, whether it is new or an edit, and
 /// when it was last changed.

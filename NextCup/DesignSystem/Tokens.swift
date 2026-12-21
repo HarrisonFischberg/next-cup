@@ -59,6 +59,12 @@ enum DS {
         $0.userInterfaceStyle == .dark ? UIColor(hex: p.ink.dark) : UIColor(hex: p.steel.light)
       })
   }
+  /// Coffee beans in a bag: the second colour in light, the accent in dark, where the
+  /// second colour is as dark as the page.
+  static var beans: Color {
+    let p = palette
+    return Color(P(p.kraft.light, (p.accent ?? p.signal).dark))
+  }
   static var error: Color { Color(palette.error) }
   static var ok: Color { Color(palette.ok) }
   /// The favorite star: the accent, except where the accent is brown, brass, amber or copper

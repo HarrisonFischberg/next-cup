@@ -44,6 +44,8 @@ P1 = a fundamental, P2 = polish.
 | Journey | Trigger and intent | Visual | Gesture + alternative | Haptic | States, Reduce Motion | P | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Brew row | Open | System row highlight | Tap | none | — | P1 | there |
+| Cup on the shelf | Open; an unrated cup opens tasting | Pressable cup | Tap; its own long-press menu (favorite, brew again, ask AI, edit, delete) and VoiceOver actions. No swipe: three cups share a row | none on open | Reduce Motion: dims only | P1 | done |
+| Shelf or List | Switch the layout | Segmented control | Tap | none | Choice remembered | P1 | done |
 | Delete a brew | Trailing swipe (full swipe commits), menu, VoiceOver action | Row leaves, "Brew deleted · Undo" 6 s | Swipe, long-press menu, VoiceOver "Delete" | Medium, light on undo | Toast now announced to VoiceOver. Write failure restores the row | P1 | there + done |
 | Brew again | Leading swipe, menu | Opens Start brew | Swipe, menu, VoiceOver action | none | — | P1 | there |
 | Unsaved brew row, last-cup card | Open, discard | Pressable card | Tap; swipe or menu to discard | none | — | P2 | done |

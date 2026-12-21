@@ -19,29 +19,8 @@ struct PourCup: View {
       let s = min(size.width, size.height) / 200
       ctx.translateBy(x: (size.width - 200 * s) / 2, y: (size.height - 200 * s) / 2)
       ctx.scaleBy(x: s, y: s)
-      let rim = CupSteam.rim
-      let cup = Path(
-        roundedRect: rim, cornerSize: CGSize(width: 28, height: 28), style: .continuous)
-      // The liquid stands a little off the wall, so the cup still reads when both are
-      // the same colour; a full cup stops short of the rim.
-      let inside = rim.insetBy(dx: 10, dy: 10)
-      let level = inside.maxY - inside.height * min(max(fraction, 0), 1) * 0.92
-      ctx.drawLayer { layer in
-        layer.clip(
-          to: Path(
-            roundedRect: inside, cornerSize: CGSize(width: 18, height: 18), style: .continuous))
-        layer.fill(
-          Path(CGRect(x: inside.minX, y: level, width: inside.width, height: inside.maxY - level)),
-          with: .color(fill))
-      }
+      Self.drawCup(ctx, rim: CupSteam.rim, fraction: fraction, line: line, fill: fill)
       let ink = GraphicsContext.Shading.color(line)
-      ctx.stroke(cup, with: ink, lineWidth: CupSteam.lineWidth)
-      var handle = Path()
-      handle.addArc(
-        center: CGPoint(x: rim.maxX, y: rim.midY - 8), radius: 24, startAngle: .degrees(-72),
-        endAngle: .degrees(72), clockwise: false)
-      ctx.stroke(
-        handle, with: ink, style: StrokeStyle(lineWidth: CupSteam.lineWidth, lineCap: .round))
       var saucer = Path()
       saucer.move(to: CGPoint(x: 12, y: 188))
       saucer.addLine(to: CGPoint(x: 188, y: 188))
@@ -55,6 +34,59 @@ struct PourCup: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.6), value: steam)
     }
     .aspectRatio(1, contentMode: .fit)
+    .accessibilityHidden(true)
+  }
+
+  /// The cup and what is in it, shared with the Journal's shelf. A nil `fraction` is a cup
+  /// not rated yet: a dotted outline with nothing in it.
+  fileprivate static func drawCup(
+    _ ctx: GraphicsContext, rim: CGRect, fraction: Double?, line: Color, fill: Color
+  ) {
+    let cup = Path(
+      roundedRect: rim, cornerSize: CGSize(width: 28, height: 28), style: .continuous)
+    if let fraction {
+      // The liquid stands a little off the wall, so the cup still reads when both are
+      // the same colour; a full cup stops short of the rim.
+      let inside = rim.insetBy(dx: 10, dy: 10)
+      let level = inside.maxY - inside.height * min(max(fraction, 0), 1) * 0.92
+      ctx.drawLayer { layer in
+        layer.clip(
+          to: Path(
+            roundedRect: inside, cornerSize: CGSize(width: 18, height: 18), style: .continuous))
+        layer.fill(
+          Path(CGRect(x: inside.minX, y: level, width: inside.width, height: inside.maxY - level)),
+          with: .color(fill))
+      }
+    }
+    var handle = Path()
+    handle.addArc(
+      center: CGPoint(x: rim.maxX, y: rim.midY - 8), radius: 24, startAngle: .degrees(-72),
+      endAngle: .degrees(72), clockwise: false)
+    let stroke = StrokeStyle(
+      lineWidth: CupSteam.lineWidth, lineCap: .round, dash: fraction == nil ? [0.1, 13] : [])
+    ctx.stroke(cup, with: .color(line), style: stroke)
+    ctx.stroke(handle, with: .color(line), style: stroke)
+  }
+}
+
+/// One cup on the Journal's shelf, filled to its rating and cropped so it stands on the
+/// shelf line. Decorative: the rating is written under it.
+struct ShelfCup: View {
+  /// 0...1 of a full rating; nil draws the dotted cup of a brew not rated yet.
+  let fraction: Double?
+
+  /// The cup and its handle in the timer cup's 200-point drawing.
+  private static let frame = CGRect(x: 27, y: 63, width: 150, height: 116)
+
+  var body: some View {
+    Canvas { ctx, size in
+      let s = size.width / Self.frame.width
+      ctx.scaleBy(x: s, y: s)
+      ctx.translateBy(x: -Self.frame.minX, y: -Self.frame.minY)
+      PourCup.drawCup(
+        ctx, rim: CupSteam.rim, fraction: fraction, line: DS.ink, fill: DS.liquid)
+    }
+    .aspectRatio(Self.frame.width / Self.frame.height, contentMode: .fit)
     .accessibilityHidden(true)
   }
 }

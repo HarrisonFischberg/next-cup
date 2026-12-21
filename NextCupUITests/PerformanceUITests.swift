@@ -47,7 +47,10 @@ final class PerformanceUITests: XCTestCase {
   @MainActor
   func testJournalSearch() {
     let app = launched()
-    let field = app.searchFields.firstMatch
+    // The words found are read off the cards.
+    app.segmentedControls.buttons["List"].tap()
+    app.buttons["journal.search"].tap()
+    let field = app.textFields["journal.search.field"]
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     measure(metrics: [XCTCPUMetric(application: app), XCTClockMetric()], options: options) {
       field.tap()

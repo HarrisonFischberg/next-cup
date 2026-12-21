@@ -239,6 +239,73 @@ struct BeanTests {
     #expect(old.freshness(today: today) == .frozen)
   }
 
+  @Test func freshnessLineNamesTheNextDate() throws {
+    let harness = try Harness()
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "America/New_York")!
+    calendar.locale = Locale(identifier: "en_US")
+    func day(_ month: Int, _ day: Int) -> Date {
+      calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 9))!
+    }
+    let bean = try harness.add("Guji")
+    func line(_ today: Date) -> String {
+      BeanText.freshnessLine(bean, today: today, calendar: calendar)
+    }
+    #expect(line(day(12, 21)) == "No roast date")
+    bean.roastDate = day(12, 1)
+    #expect(line(day(12, 4)) == "Ready on Dec 6")
+    #expect(line(day(12, 6)) == "Peak until Dec 31")
+    #expect(line(day(12, 31)) == "Peak until Dec 31")
+    bean.roastDate = day(11, 1)
+    #expect(line(day(12, 21)) == "Peak ended Dec 1")
+    // Ten days in the freezer push the date out by ten.
+    bean.frozenOn = day(11, 5)
+    bean.thawedOn = day(11, 15)
+    #expect(line(day(12, 5)) == "Peak until Dec 11")
+    bean.thawedOn = nil
+    #expect(line(day(12, 5)) == "Frozen on day 4")
+    // Frozen after the peak was over: the end of the peak stays where it was.
+    bean.roastDate = day(9, 1)
+    bean.frozenOn = day(10, 11)
+    bean.thawedOn = day(11, 10)
+    #expect(line(day(11, 20)) == "Peak ended Oct 1")
+  }
+
+  @Test func sectionsGroupBagsInUseByFreshnessThenTheOtherStatuses() throws {
+    let harness = try Harness()
+    let calendar = Calendar.current
+    func bag(_ name: String, days: Int?, status: BeanStatus = .inUse) throws -> Bean {
+      try harness.add(name) {
+        $0.status = status
+        $0.roastDate = days.flatMap { calendar.date(byAdding: .day, value: -$0, to: Date()) }
+      }
+    }
+    let beans = [
+      try bag("Done", days: 10, status: .finished), try bag("Undated", days: nil),
+      try bag("Old", days: 60), try bag("Resting", days: 1), try bag("Peak A", days: 12),
+      try bag("Wish", days: nil, status: .wishlist), try bag("Peak B", days: 8),
+    ]
+    let sections = BeanSection.sections(beans, sort: .recent)
+    #expect(
+      sections.map(\.title) == [
+        "Ready to brew", "Still resting", "Past peak", "No roast date", "Wishlist", "Finished",
+      ])
+    #expect(sections[0].beans.map(\.name) == ["Peak A", "Peak B"], "the filter's order is kept")
+    #expect(sections.flatMap(\.beans).count == beans.count, "no bag is left out")
+    #expect(BeanSection.sections(beans, sort: .grade).map(\.beans) == [beans])
+    #expect(BeanSection.sections([], sort: .recent).isEmpty)
+  }
+
+  @Test func fillFractionFollowsWhatIsLeft() throws {
+    let harness = try Harness()
+    let bean = try harness.add("Guji")
+    #expect(bean.fillFraction == nil, "no bag weight, nothing to draw")
+    bean.bagWeightG = 200
+    #expect(bean.fillFraction == 1)
+    try harness.service.setRemaining(bean, grams: 50).get()
+    #expect(bean.fillFraction == 0.25)
+  }
+
   // MARK: Filter and sort
 
   private func library() throws -> (Harness, [Bean]) {
