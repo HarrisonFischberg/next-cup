@@ -50,7 +50,11 @@ final class RepeatBrewTests: XCTestCase {
       XCTAssertTrue(item.waitForExistence(timeout: 10), name)
       item.tap()
     }
-    tap("journal.repeatLast")
+    let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'journal.row.'"))
+      .firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    row.press(forDuration: 1)
+    tap("Brew again")
     tap("Start brew")
     tap("timer.adjust")
     tap("timer.measure.Yield")

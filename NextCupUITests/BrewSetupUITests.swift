@@ -159,9 +159,9 @@ final class BrewSetupUITests: XCTestCase {
     XCTAssertTrue(sour.isSelected, "Balanced goes with the other tastes")
   }
 
-  /// The Journal lists older brews under their own Past Brews header.
+  /// The Journal puts past brews under their month.
   @MainActor
-  func testTheJournalShowsPastBrewsUnderTheirOwnHeader() throws {
+  func testTheJournalShowsPastBrewsUnderTheirMonth() throws {
     let folder = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("docs/design/brew-form")

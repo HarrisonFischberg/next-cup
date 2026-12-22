@@ -49,12 +49,13 @@ extension PageHeader where Trailing == EmptyView {
 struct SettingsGear: View {
   let id: String
   var large = false
+  var diameter: CGFloat = 52
 
   var body: some View {
     NavigationLink(value: DeepLink.settings) {
       if large {
         Image(systemName: "gearshape").font(.title2.weight(.semibold)).foregroundStyle(DS.ink)
-          .frame(width: 52, height: 52).background(DS.paper, in: Circle())
+          .frame(width: diameter, height: diameter).background(DS.paper, in: Circle())
           .overlay(Circle().strokeBorder(DS.line.opacity(0.5)))
       } else {
         Image(systemName: "gearshape")
@@ -62,6 +63,133 @@ struct SettingsGear: View {
     }
     .accessibilityLabel("Settings")
     .accessibilityIdentifier(id)
+  }
+}
+
+/// The pinned top of a collection tab (Journal, Beans): the title with search, Settings and
+/// the page's one filled button beside it. Search opens a field under the title and stays
+/// open while it holds words, so a narrowed page always shows why.
+struct CollectionHeader<Add: View>: View {
+  let title: String
+  /// "journal" or "beans": the prefix of the buttons' identifiers.
+  let id: String
+  let searchPrompt: String
+  @Binding var search: String
+  var canSearch = true
+  /// The add button; draw it with `CollectionAddLabel`.
+  @ViewBuilder let add: Add
+  @State private var searching = false
+  @State private var opening = false
+  @FocusState private var focused: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private var showsField: Bool { canSearch && (searching || !search.isEmpty) }
+
+  var body: some View {
+    VStack(spacing: DS.Space.sm) {
+      HStack(spacing: DS.Space.sm) {
+        Text(title.dsTitle).font(DS.Font.pageTitle).foregroundStyle(DS.ink)
+          .dynamicTypeSize(...DS.displayCap).lineLimit(1).minimumScaleFactor(0.6)
+          .accessibilityAddTraits(.isHeader)
+        Spacer(minLength: 0)
+        if canSearch {
+          Button(action: toggleSearch) {
+            Image(systemName: showsField ? "xmark" : "magnifyingglass")
+              .font(.title3.weight(.semibold)).foregroundStyle(DS.ink)
+              .frame(width: DS.Size.minTap, height: DS.Size.minTap)
+              .background(DS.paper, in: Circle())
+              .overlay(Circle().strokeBorder(DS.line.opacity(0.5)))
+          }
+          .buttonStyle(PressableStyle())
+          .accessibilityLabel(showsField ? "Close search" : searchPrompt)
+          .accessibilityIdentifier("\(id).search")
+        }
+        SettingsGear(id: "\(id).settings", large: true, diameter: DS.Size.minTap)
+        add
+      }
+      .dynamicTypeSize(...DS.displayCap)
+      if showsField { field }
+    }
+    .padding(.horizontal, DS.Space.lg).padding(.top, DS.Space.sm).padding(.bottom, DS.Space.xs)
+    .background(DS.bg)
+  }
+
+  private var field: some View {
+    HStack(spacing: DS.Space.sm) {
+      Image(systemName: "magnifyingglass").font(.body.weight(.semibold)).foregroundStyle(DS.ink2)
+        .accessibilityHidden(true)
+      TextField(searchPrompt, text: $search).font(.body).foregroundStyle(DS.ink)
+        .submitLabel(.search).autocorrectionDisabled()
+        .focused($focused)
+        .accessibilityIdentifier("\(id).search.field")
+    }
+    .padding(.horizontal, DS.Space.md)
+    .frame(minHeight: DS.Size.control)
+    .background(DS.ink.opacity(0.06), in: Capsule())
+    // Once, as it opens: coming back to a search from a result must not raise the keyboard.
+    .onAppear {
+      if opening { focused = true }
+      opening = false
+    }
+  }
+
+  private func toggleSearch() {
+    withAnimation(DS.Motion.exit(reduceMotion)) {
+      searching = !showsField
+      opening = searching
+      if !searching {
+        search = ""
+        focused = false
+      }
+    }
+  }
+}
+
+extension View {
+  /// Runs when the calendar day changes while the page is open.
+  func onDayChange(_ action: @escaping () -> Void) -> some View {
+    onReceive(
+      NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+        .receive(on: RunLoop.main)
+    ) { _ in action() }
+  }
+}
+
+/// The plus on a `CollectionHeader`: the page's one filled button.
+struct CollectionAddLabel: View {
+  var body: some View {
+    Image(systemName: "plus").font(.title3.weight(.bold)).foregroundStyle(DS.onSignal)
+      .frame(width: DS.Size.minTap, height: DS.Size.minTap)
+      .background(DS.signal, in: Circle())
+  }
+}
+
+/// The filter button on a collection tab: only its symbol until something narrows the page,
+/// then what does ("2 on", "Wishlist").
+struct CollectionFilterLabel: View {
+  let text: String?
+  var body: some View {
+    HStack(spacing: DS.Space.xs) {
+      Image(systemName: "line.3.horizontal.decrease")
+      if let text { Text(text).lineLimit(1) }
+    }
+    .font(.subheadline.weight(.semibold)).foregroundStyle(DS.ink)
+    .padding(.horizontal, text == nil ? 0 : DS.Space.md)
+    .frame(minWidth: DS.Size.minTap, minHeight: DS.Size.minTap)
+    .background(text == nil ? .clear : DS.tile, in: Capsule())
+    .overlay(Capsule().strokeBorder(DS.line.opacity(0.5), lineWidth: 1))
+    .contentShape(Capsule())
+    .dynamicTypeSize(...DS.displayCap)
+  }
+}
+
+/// A group's name on a collection tab: "December", "Ready to brew".
+struct CollectionHeading: View {
+  let title: String
+  init(_ title: String) { self.title = title }
+  var body: some View {
+    Text(title).font(DS.Font.headline).foregroundStyle(DS.ink)
+      .accessibilityAddTraits(.isHeader)
   }
 }
 

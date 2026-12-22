@@ -47,6 +47,9 @@ enum AppBootstrap {
             DemoBrews.addGrinder(into: container.mainContext)
           }
         }
+        if inMemory, ProcessInfo.processInfo.arguments.contains("-demoShelf") {
+          DemoBrews.insertShelf(into: container.mainContext)
+        }
         if inMemory, ProcessInfo.processInfo.arguments.contains("-demoBeans") {
           DemoBrews.insertBeans(into: container.mainContext)
         }
@@ -182,6 +185,27 @@ struct StartupError: Error, Equatable {
         brew.snapshotRecipe()
       }
       context.delete(gone)
+    }
+
+    /// Two more weeks of cups, one of them not rated, so the Journal's shelf has a few rows.
+    @MainActor static func insertShelf(into context: ModelContext) {
+      let methods = (try? context.fetch(FetchDescriptor<BrewMethod>())) ?? []
+      let samples: [(String, Int, Int?)] = [
+        ("Monarch", 5, nil), ("Hair Bender", 6, 91), ("Counter Culture 46", 7, 82),
+        ("Hair Bender", 8, 54), ("Monarch", 9, 76), ("Southern Weather", 10, 33),
+        ("Hair Bender", 11, 79), ("Kenya Rukira", 12, 70), ("Geometry", 13, 85),
+        ("Monarch", 14, 62),
+      ]
+      for (name, daysAgo, grade) in samples {
+        let brew = Brew(date: Calendar.current.date(byAdding: .day, value: -daysAgo, to: .now)!)
+        (brew.doseG, brew.waterG, brew.totalTimeS) = (18, 300, 210)
+        brew.ratingTenths = grade
+        brew.verdict = .balanced
+        brew.method = methods.first
+        brew.beans = [BrewBean(grams: 18, beanNameSnapshot: name)]
+        context.insert(brew)
+      }
+      try? context.save()
     }
 
     /// A few bags with roasters, origins, roast dates and weights, for Beans screenshots.

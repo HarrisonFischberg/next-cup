@@ -11,6 +11,8 @@ final class NextCupUITests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = [
       "-inMemoryStore", "-appStyle", "steelKraft", "-resetNavigationState", "-resetDraft",
+      // These tests read a brew's numbers and notes off its card; the shelf has its own tests.
+      "-journal.layout", "list",
     ]
     if let deepLink { app.launchArguments += ["-deepLink", deepLink] }
     app.launch()
@@ -168,7 +170,9 @@ final class NextCupUITests: XCTestCase {
     let recipe = element(app, "style.2")
     XCTAssertTrue(recipe.waitForExistence(timeout: 5))
     scrollUntilHittable(recipe, in: app)
-    XCTAssertTrue(recipe.label.range(of: "Dose .*Grind .*Water .*Temp .*Time ", options: .regularExpression) != nil, recipe.label)
+    XCTAssertTrue(
+      recipe.label.range(of: "Dose .*Grind .*Water .*Temp .*Time ", options: .regularExpression)
+        != nil, recipe.label)
     XCTAssertFalse(recipe.label.contains("Ratio"), recipe.label)
     recipe.tap()
     let fields = ["Dose", "Grind", "Water", "Temp", "Time", "Ratio"]
@@ -795,12 +799,15 @@ final class NextCupUITests: XCTestCase {
     XCTAssertFalse(app.staticTexts["GETTING STARTED"].exists)
 
     // Search finds it; a miss shows the way out.
-    let search = app.searchFields.firstMatch
+    element(app, "journal.search").tap()
+    let search = element(app, "journal.search.field")
+    XCTAssertTrue(search.waitForExistence(timeout: 5))
     search.tap()
     search.typeText("zzzz")
     XCTAssertTrue(app.staticTexts["NO MATCHES"].waitForExistence(timeout: 5))
     app.buttons["Clear filters"].tap()
     XCTAssertTrue(journalRow(app, containing: "Washed Ethiopia sweet").waitForExistence(timeout: 5))
+    if !search.exists { element(app, "journal.search").tap() }
     search.tap()
     search.typeText("ethiopia")
     let row = journalRow(app, containing: "Washed Ethiopia sweet")
@@ -899,7 +906,9 @@ final class NextCupUITests: XCTestCase {
       // Ask AI about this coffee is on a brewed bean's page in Beans.
       app.tabBars.buttons["Beans"].tap()
       // Thirty beans: search for the one with brews instead of scrolling the lazy list.
-      let search = app.searchFields.firstMatch
+      XCTAssertTrue(element(app, "beans.search").waitForExistence(timeout: 10))
+      element(app, "beans.search").tap()
+      let search = element(app, "beans.search.field")
       XCTAssertTrue(search.waitForExistence(timeout: 10))
       search.tap()
       search.typeText("Bean 0 Ethiopia\n")
@@ -1374,7 +1383,8 @@ final class NextCupUITests: XCTestCase {
   /// Adds a bean through the editor sheet: name, roaster and bag weight.
   @MainActor
   private func addBean(_ app: XCUIApplication, name: String, roaster: String, weight: String) {
-    app.buttons["Add a bean"].firstMatch.tap()
+    app.buttons["beans.add"].firstMatch.tap()
+    app.buttons["beans.add.manual"].tap()
     let field = element(app, "beans.editor.name")
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
@@ -1510,7 +1520,7 @@ final class NextCupUITests: XCTestCase {
     XCTAssertTrue(element(app, "beans.row.Washed Ethiopia").label.contains("100 g left"))
 
     // Status filter: the bean is in use, so Wishlist shows the way out.
-    element(app, "beans.filter.status").tap()
+    element(app, "beans.filter").tap()
     app.buttons["Wishlist"].tap()
     XCTAssertTrue(app.staticTexts["NO MATCHES"].waitForExistence(timeout: 5))
     app.buttons["Clear filters"].tap()
@@ -1579,7 +1589,8 @@ final class NextCupUITests: XCTestCase {
     let app = launch()
     XCTAssertTrue(element(app, "tab.root.journal").waitForExistence(timeout: 10))
     app.tabBars.buttons["Beans"].tap()
-    app.buttons["Add a bean"].firstMatch.tap()
+    app.buttons["beans.add"].firstMatch.tap()
+    app.buttons["beans.add.manual"].tap()
     let barcode = app.buttons["beans.editor.barcode"]
     XCTAssertTrue(barcode.waitForExistence(timeout: 5))
     barcode.tap()
@@ -1600,7 +1611,8 @@ final class NextCupUITests: XCTestCase {
     XCTAssertTrue(element(app, "tab.root.beans").waitForExistence(timeout: 5))
     addBean(app, name: "Washed Ethiopia", roaster: "Tiny Roastery", weight: "250")
     XCTAssertTrue(element(app, "beans.row.Washed Ethiopia").waitForExistence(timeout: 5))
-    app.buttons["Add a bean"].firstMatch.tap()
+    app.buttons["beans.add"].firstMatch.tap()
+    app.buttons["beans.add.manual"].tap()
     let field = element(app, "beans.editor.name")
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()

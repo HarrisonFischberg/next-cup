@@ -180,7 +180,11 @@ tiles `md`, between sections `lg`.
   prose, so the screen fits without scrolling; the cup beside the countdown, centred in the room that is left; the
   next step and the controls pinned at the bottom. The field begins under the
   navigation bar with 36 pt top corners, so the system status bar keeps its colours.
-- **Lists** (Journal, Beans, Explore): white cards on cream.
+- **Collections** (Journal, Beans): a pinned header with the title, search, Settings and
+  the page's one filled button, then drawings straight on the page, no cards. The Journal
+  stands three cups to a shelf under each month, filled to their rating; its List view and
+  Explore keep white cards on cream. Beans draws each bag as full as it is, grouped by
+  whether it is ready to brew.
 
 Navigation is the system tab bar, navigation stacks and sheets. iPhone portrait only.
 
@@ -205,6 +209,13 @@ field and `onField` on it, standing a little off the wall so the cup reads when 
 match. Nothing drawn as a liquid, drip, stream or pool may use butter or any yellow,
 brown, green or purple.
 
+`ShelfCup` is the same cup on the Journal's shelf, filled to its rating. `BeanBag` is a
+bag holding a pile of drawn beans, as many as are left: butter in light, the accent in dark
+(`beans`, outlined in `beanEdge`). Never a flat fill, which read as a gauge or a liquid;
+beans are not a liquid, so butter is allowed. A dotted outline always means not known yet:
+a cup without a rating, a bag without a weight. The number is always written beside the
+drawing. Drawings in a scrolling list are shapes, not a `Canvas`.
+
 Steam rises from the cup, three wisps in the cup's line weight and the liquid's colour,
 only when it is true to the brew: from the first pour on, through the waits and the
 finished screen; never over an empty cup, and never for cold brew or a recipe brewed
@@ -225,7 +236,12 @@ from VoiceOver; the name beside it carries the meaning. Photographs are not used
 - **StepperTile:** a value over its − and + on a tile (the brew form).
 - **`.tile()` and `.panel(_:)`:** the two surfaces. Tile for a value you set, panel
   for a record or a message.
-- **BrewHero, PourCup:** see Illustration.
+- **BrewHero, PourCup, ShelfCup, BeanBag:** see Illustration.
+- **CollectionHeader, CollectionHeading, CollectionFilterLabel** (`Edition.swift`): the
+  Journal's and Beans' header, group names and filter button. The filter button says what
+  narrows the page.
+- **FreshnessTrack** (`Features/Beans`): days since roast on a line, the peak in the
+  accent, a marker at today. The date that matters next is written under it.
 - **StateBanner, SteelToast, EmptyState, SkeletonRow:** messages and states. Toasts
   carry Undo instead of a confirm dialog and announce themselves to VoiceOver.
 - **TimelineRow** (`Features/Recipes`): a step with its time, for the instructions view.

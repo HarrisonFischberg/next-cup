@@ -43,17 +43,4 @@ final class JournalShortcutTests: XCTestCase {
     XCTAssertTrue(
       app.descendants(matching: .any)["style.1"].firstMatch.waitForExistence(timeout: 6))
   }
-
-  func testRepeatLatestFromJournal() {
-    let app = XCUIApplication()
-    app.launchArguments = [
-      "-inMemoryStore", "-demoBrews", "-resetNavigationState", "-resetDraft", "-appStyle",
-      "sundayStudio",
-    ]
-    app.launch()
-    let repeatLast = app.buttons["journal.repeatLast"]
-    XCTAssertTrue(repeatLast.waitForExistence(timeout: 12))
-    repeatLast.tap()
-    XCTAssertTrue(app.buttons["Start brew"].waitForExistence(timeout: 8))
-  }
 }

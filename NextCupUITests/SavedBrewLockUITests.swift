@@ -32,6 +32,8 @@ final class SavedBrewLockUITests: XCTestCase {
     app = XCUIApplication()
     app.launchArguments = [
       "-inMemoryStore", "-resetNavigationState", "-resetDraft", "-appStyle", "sundayStudio",
+      // An unrated cup on the shelf opens tasting; its card in the list opens the brew.
+      "-journal.layout", "list",
     ]
     app.launch()
     XCTAssertTrue(element("tab.root.journal").waitForExistence(timeout: 10))
