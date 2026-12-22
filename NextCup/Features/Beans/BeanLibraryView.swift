@@ -403,55 +403,87 @@ private struct BeanRow: View {
   }
 }
 
-/// A coffee bag filled to what is left in it. A nil `fraction` is a bag whose amount is not
-/// known: a dotted outline. Decorative: the amount is written beside it.
+/// A coffee bag holding the beans that are left in it. A nil `fraction` is a bag whose amount
+/// is not known: a dotted outline. Decorative: the amount is written beside it. Shapes, not a
+/// `Canvas`, for the same reason as `ShelfCup`.
 struct BeanBag: View {
   let fraction: Double?
 
+  private static let scale: CGFloat = 66 / 72
+  private static let place = CGAffineTransform(scaleX: scale, y: scale)
+
   var body: some View {
-    Canvas { ctx, size in
-      ctx.scaleBy(x: size.width / 72, y: size.height / 98)
+    ZStack {
       if let fraction, fraction > 0 {
-        // A little always shows while there is any, and a full bag stops at the fold.
-        let level = 92 - 66 * max(fraction, 0.05)
-        let inside = Path(
-          roundedRect: CGRect(x: 9, y: 26, width: 54, height: 66),
-          cornerRadii: RectangleCornerRadii(bottomLeading: 4, bottomTrailing: 4))
-        ctx.drawLayer { layer in
-          layer.clip(to: inside)
-          layer.fill(
-            Path(CGRect(x: 9, y: level, width: 54, height: 92 - level)), with: .color(DS.beans))
-        }
+        let pile = Self.pile(fraction)
+        pile.beans.fill(DS.beans)
+        pile.beans.stroke(DS.beanEdge, lineWidth: 1.1)
+        pile.creases.stroke(DS.beanEdge, style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
       }
-      var bag = Path()
-      bag.move(to: CGPoint(x: 6, y: 22))
-      bag.addLine(to: CGPoint(x: 13, y: 5))
-      bag.addLine(to: CGPoint(x: 59, y: 5))
-      bag.addLine(to: CGPoint(x: 66, y: 22))
-      bag.addLine(to: CGPoint(x: 66, y: 89))
-      bag.addQuadCurve(to: CGPoint(x: 60, y: 95), control: CGPoint(x: 66, y: 95))
-      bag.addLine(to: CGPoint(x: 12, y: 95))
-      bag.addQuadCurve(to: CGPoint(x: 6, y: 89), control: CGPoint(x: 6, y: 95))
-      bag.closeSubpath()
-      bag.move(to: CGPoint(x: 6, y: 22))
-      bag.addLine(to: CGPoint(x: 66, y: 22))
-      ctx.stroke(
-        bag, with: .color(DS.ink),
+      Self.bag.stroke(
+        DS.ink,
         style: StrokeStyle(
-          lineWidth: 3.2, lineCap: .round, lineJoin: .round, dash: fraction == nil ? [0.1, 7] : []))
-      guard fraction != nil else { return }
-      var flap = Path()
-      flap.addLines([
-        CGPoint(x: 13, y: 5), CGPoint(x: 59, y: 5), CGPoint(x: 62.5, y: 13.5),
-        CGPoint(x: 9.5, y: 13.5),
-      ])
-      flap.closeSubpath()
-      ctx.fill(flap, with: .color(DS.signal))
-      ctx.stroke(flap, with: .color(DS.ink), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+          lineWidth: 3, lineCap: .round, lineJoin: .round, dash: fraction == nil ? [0.1, 6.4] : []))
+      if fraction != nil {
+        Self.flap.fill(DS.signal)
+        Self.flap.stroke(DS.ink, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+      }
     }
     .frame(width: 66, height: 90)
     .accessibilityHidden(true)
   }
+
+  /// A full bag holds seven rows of four beans. The last row is only as long as what is left,
+  /// and one bean always shows while there is any.
+  private static func pile(_ fraction: Double) -> (beans: Path, creases: Path) {
+    var beans = Path()
+    var creases = Path()
+    for index in 0..<max(1, Int((min(fraction, 1) * 28).rounded())) {
+      let row = index / 4
+      let column = index % 4
+      // Every other row leans the other way and sits in the gaps of the one under it.
+      let turn = Double((index * 37) % 50 - 25) + (row.isMultiple(of: 2) ? -20 : 20)
+      let at = CGAffineTransform(
+        translationX: 16.5 + CGFloat(column) * 12.4 + (row.isMultiple(of: 2) ? 0 : 1.8),
+        y: 86.5 - CGFloat(row) * 9.2
+      ).rotated(by: turn * .pi / 180)
+      beans.addPath(
+        Path(ellipseIn: CGRect(x: -6, y: -4.2, width: 12, height: 8.4)), transform: at)
+      var crease = Path()
+      crease.move(to: CGPoint(x: -4, y: 0.6))
+      crease.addCurve(
+        to: CGPoint(x: 4, y: -0.6), control1: CGPoint(x: -1.2, y: -1.8),
+        control2: CGPoint(x: 1.2, y: 1.8))
+      creases.addPath(crease, transform: at)
+    }
+    return (beans.applying(place), creases.applying(place))
+  }
+
+  private static let bag: Path = {
+    var bag = Path()
+    bag.move(to: CGPoint(x: 6, y: 22))
+    bag.addLine(to: CGPoint(x: 13, y: 5))
+    bag.addLine(to: CGPoint(x: 59, y: 5))
+    bag.addLine(to: CGPoint(x: 66, y: 22))
+    bag.addLine(to: CGPoint(x: 66, y: 89))
+    bag.addQuadCurve(to: CGPoint(x: 60, y: 95), control: CGPoint(x: 66, y: 95))
+    bag.addLine(to: CGPoint(x: 12, y: 95))
+    bag.addQuadCurve(to: CGPoint(x: 6, y: 89), control: CGPoint(x: 6, y: 95))
+    bag.closeSubpath()
+    bag.move(to: CGPoint(x: 6, y: 22))
+    bag.addLine(to: CGPoint(x: 66, y: 22))
+    return bag.applying(place)
+  }()
+
+  private static let flap: Path = {
+    var flap = Path()
+    flap.addLines([
+      CGPoint(x: 13, y: 5), CGPoint(x: 59, y: 5), CGPoint(x: 62.5, y: 13.5),
+      CGPoint(x: 9.5, y: 13.5),
+    ])
+    flap.closeSubpath()
+    return flap.applying(place)
+  }()
 }
 
 /// Days since roast on one line: resting, the peak in the accent, then past it, with a marker
@@ -463,31 +495,48 @@ struct FreshnessTrack: View {
   private static let days = Double(windows.peakEndDay + 5)
 
   var body: some View {
-    Canvas { ctx, size in
-      let mid = size.height / 2
-      let radius: CGFloat = 6
-      let run = size.width - radius * 2 - 2
-      func x(_ day: Double) -> CGFloat { radius + 1 + run * min(max(day / Self.days, 0), 1) }
-      func line(_ from: CGFloat, _ to: CGFloat) -> Path {
-        Path { path in
-          path.move(to: CGPoint(x: from, y: mid))
-          path.addLine(to: CGPoint(x: to, y: mid))
-        }
-      }
-      ctx.stroke(
-        line(x(0), x(Self.days)), with: .color(DS.line.opacity(0.4)),
-        style: StrokeStyle(lineWidth: 4, lineCap: .round))
-      ctx.stroke(
-        line(x(Double(Self.windows.restingDays)), x(Double(Self.windows.peakEndDay))),
-        with: .color(DS.accent), lineWidth: 5)
-      let marker = Path(
-        ellipseIn: CGRect(
-          x: x(Double(age)) - radius, y: mid - radius, width: radius * 2, height: radius * 2))
-      ctx.fill(marker, with: .color(DS.bg))
-      ctx.stroke(marker, with: .color(DS.ink), lineWidth: 2.5)
+    ZStack {
+      TrackLine(from: 0, to: 1)
+        .stroke(DS.line.opacity(0.4), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+      TrackLine(
+        from: Double(Self.windows.restingDays) / Self.days,
+        to: Double(Self.windows.peakEndDay) / Self.days
+      )
+      .stroke(DS.accent, lineWidth: 5)
+      TrackMarker(at: Double(age) / Self.days).fill(DS.bg)
+      TrackMarker(at: Double(age) / Self.days).stroke(DS.ink, lineWidth: 2.5)
     }
     .frame(height: 16)
     .accessibilityHidden(true)
+  }
+
+  private static let radius: CGFloat = 6
+
+  /// 0...1 along the line, which leaves room for the marker at both ends.
+  private static func x(_ part: Double, in rect: CGRect) -> CGFloat {
+    rect.minX + radius + 1 + (rect.width - radius * 2 - 2) * min(max(part, 0), 1)
+  }
+
+  private struct TrackLine: Shape {
+    let from: Double
+    let to: Double
+    func path(in rect: CGRect) -> Path {
+      Path { path in
+        path.move(to: CGPoint(x: FreshnessTrack.x(from, in: rect), y: rect.midY))
+        path.addLine(to: CGPoint(x: FreshnessTrack.x(to, in: rect), y: rect.midY))
+      }
+    }
+  }
+
+  private struct TrackMarker: Shape {
+    let at: Double
+    func path(in rect: CGRect) -> Path {
+      Path(
+        ellipseIn: CGRect(
+          x: FreshnessTrack.x(at, in: rect) - FreshnessTrack.radius,
+          y: rect.midY - FreshnessTrack.radius, width: FreshnessTrack.radius * 2,
+          height: FreshnessTrack.radius * 2))
+    }
   }
 }
 

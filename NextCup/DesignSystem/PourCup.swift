@@ -37,56 +37,69 @@ struct PourCup: View {
     .accessibilityHidden(true)
   }
 
-  /// The cup and what is in it, shared with the Journal's shelf. A nil `fraction` is a cup
-  /// not rated yet: a dotted outline with nothing in it.
-  fileprivate static func drawCup(
-    _ ctx: GraphicsContext, rim: CGRect, fraction: Double?, line: Color, fill: Color
+  /// The cup and what is in it.
+  private static func drawCup(
+    _ ctx: GraphicsContext, rim: CGRect, fraction: Double, line: Color, fill: Color
   ) {
-    let cup = Path(
+    ctx.fill(liquid(rim: rim, fraction: fraction), with: .color(fill))
+    ctx.stroke(
+      outline(rim: rim), with: .color(line),
+      style: StrokeStyle(lineWidth: CupSteam.lineWidth, lineCap: .round))
+  }
+
+  /// The liquid stands a little off the wall, so the cup still reads when both are the same
+  /// colour; a full cup stops short of the rim.
+  fileprivate static func liquid(rim: CGRect, fraction: Double) -> Path {
+    let inside = rim.insetBy(dx: 10, dy: 10)
+    let height = inside.height * min(max(fraction, 0), 1) * 0.92
+    return Path(
+      roundedRect: inside, cornerSize: CGSize(width: 18, height: 18), style: .continuous
+    ).intersection(
+      Path(CGRect(x: inside.minX, y: inside.maxY - height, width: inside.width, height: height)))
+  }
+
+  /// The cup and its handle.
+  fileprivate static func outline(rim: CGRect) -> Path {
+    var path = Path(
       roundedRect: rim, cornerSize: CGSize(width: 28, height: 28), style: .continuous)
-    if let fraction {
-      // The liquid stands a little off the wall, so the cup still reads when both are
-      // the same colour; a full cup stops short of the rim.
-      let inside = rim.insetBy(dx: 10, dy: 10)
-      let level = inside.maxY - inside.height * min(max(fraction, 0), 1) * 0.92
-      ctx.drawLayer { layer in
-        layer.clip(
-          to: Path(
-            roundedRect: inside, cornerSize: CGSize(width: 18, height: 18), style: .continuous))
-        layer.fill(
-          Path(CGRect(x: inside.minX, y: level, width: inside.width, height: inside.maxY - level)),
-          with: .color(fill))
-      }
-    }
-    var handle = Path()
-    handle.addArc(
-      center: CGPoint(x: rim.maxX, y: rim.midY - 8), radius: 24, startAngle: .degrees(-72),
-      endAngle: .degrees(72), clockwise: false)
-    let stroke = StrokeStyle(
-      lineWidth: CupSteam.lineWidth, lineCap: .round, dash: fraction == nil ? [0.1, 13] : [])
-    ctx.stroke(cup, with: .color(line), style: stroke)
-    ctx.stroke(handle, with: .color(line), style: stroke)
+    let start = Angle.degrees(-72)
+    let center = CGPoint(x: rim.maxX, y: rim.midY - 8)
+    path.move(
+      to: CGPoint(
+        x: center.x + 24 * cos(start.radians), y: center.y + 24 * sin(start.radians)))
+    path.addArc(
+      center: center, radius: 24, startAngle: start, endAngle: .degrees(72), clockwise: false)
+    return path
   }
 }
 
 /// One cup on the Journal's shelf, filled to its rating and cropped so it stands on the
-/// shelf line. Decorative: the rating is written under it.
+/// shelf line. Decorative: the rating is written under it. Shapes, not a `Canvas`: a canvas
+/// is painted into a picture of its own, which can come up blank as the shelf scrolls.
 struct ShelfCup: View {
   /// 0...1 of a full rating; nil draws the dotted cup of a brew not rated yet.
   let fraction: Double?
 
   /// The cup and its handle in the timer cup's 200-point drawing.
   private static let frame = CGRect(x: 27, y: 63, width: 150, height: 116)
+  private static let scale: CGFloat = 0.56
+  private static let place = CGAffineTransform(scaleX: scale, y: scale)
+    .translatedBy(x: -frame.minX, y: -frame.minY)
+  private static let outline = PourCup.outline(rim: CupSteam.rim).applying(place)
 
   var body: some View {
-    Canvas { ctx, size in
-      let s = size.width / Self.frame.width
-      ctx.scaleBy(x: s, y: s)
-      ctx.translateBy(x: -Self.frame.minX, y: -Self.frame.minY)
-      PourCup.drawCup(
-        ctx, rim: CupSteam.rim, fraction: fraction, line: DS.ink, fill: DS.liquid)
+    ZStack {
+      if let fraction {
+        PourCup.liquid(rim: CupSteam.rim, fraction: fraction).applying(Self.place)
+          .fill(DS.liquid)
+      }
+      Self.outline.stroke(
+        DS.ink,
+        style: StrokeStyle(
+          lineWidth: CupSteam.lineWidth * Self.scale, lineCap: .round,
+          dash: fraction == nil ? [0.1, 13 * Self.scale] : []))
     }
-    .aspectRatio(Self.frame.width / Self.frame.height, contentMode: .fit)
+    .frame(width: Self.frame.width * Self.scale, height: Self.frame.height * Self.scale)
     .accessibilityHidden(true)
   }
 }

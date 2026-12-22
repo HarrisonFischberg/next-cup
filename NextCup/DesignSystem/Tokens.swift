@@ -65,6 +65,8 @@ enum DS {
     let p = palette
     return Color(P(p.kraft.light, (p.accent ?? p.signal).dark))
   }
+  /// The outline and crease of one of those beans: the darker of ink and page.
+  static var beanEdge: Color { Color(P(palette.ink.light, palette.bg.dark)) }
   static var error: Color { Color(palette.error) }
   static var ok: Color { Color(palette.ok) }
   /// The favorite star: the accent, except where the accent is brown, brass, amber or copper

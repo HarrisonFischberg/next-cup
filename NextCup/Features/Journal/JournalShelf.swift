@@ -77,13 +77,11 @@ struct ShelfCell: View {
   let today: Date
   @Environment(\.dynamicTypeSize) private var dts
 
-  private static let cupWidth: CGFloat = 84
-
   /// A free place at the end of a shelf: only the line, at the cups' height.
   struct Empty: View {
     var body: some View {
       VStack(spacing: 0) {
-        ShelfCup(fraction: 0).frame(width: cupWidth).padding(.bottom, 3).hidden()
+        ShelfCup(fraction: 0).padding(.bottom, 3).hidden()
         ShelfLine()
       }
       .frame(maxWidth: .infinity)
@@ -96,7 +94,6 @@ struct ShelfCell: View {
     let lines = dts.isAccessibilitySize ? 2 : 1
     VStack(spacing: 0) {
       ShelfCup(fraction: brew.isRated ? Double(brew.ratingTenths ?? 0) / 100 : nil)
-        .frame(width: Self.cupWidth)
         .padding(.bottom, 3)
       ShelfLine()
       VStack(spacing: 1) {

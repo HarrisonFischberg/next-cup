@@ -210,10 +210,11 @@ match. Nothing drawn as a liquid, drip, stream or pool may use butter or any yel
 brown, green or purple.
 
 `ShelfCup` is the same cup on the Journal's shelf, filled to its rating. `BeanBag` is a
-bag filled with beans to what is left: butter in light, the accent in dark (`beans`);
+bag holding a pile of drawn beans, as many as are left: butter in light, the accent in dark
+(`beans`, outlined in `beanEdge`). Never a flat fill, which read as a gauge or a liquid;
 beans are not a liquid, so butter is allowed. A dotted outline always means not known yet:
 a cup without a rating, a bag without a weight. The number is always written beside the
-drawing.
+drawing. Drawings in a scrolling list are shapes, not a `Canvas`.
 
 Steam rises from the cup, three wisps in the cup's line weight and the liquid's colour,
 only when it is true to the brew: from the first pour on, through the waits and the

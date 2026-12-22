@@ -446,8 +446,7 @@ struct JournalListView: View {
 
   // MARK: Filter bar
 
-  /// Shelf or cards on the left; on the right the last brew again, and the filter, which names
-  /// how many are on so a filtered journal never looks like missing brews.
+  /// Shelf or cards on the left; on the right the filter, which names how many are on so a filtered journal never looks like missing brews.
   private func controls(_ active: JournalFilter, beanNames: [String], grinders: [Grinder])
     -> some View
   {
@@ -459,25 +458,6 @@ struct JournalListView: View {
       .pickerStyle(.segmented).frame(width: 148)
       .accessibilityIdentifier("journal.layout")
       Spacer(minLength: 0)
-      if let last = logged.first, count == 0, search.isEmpty,
-        !DS.isBloom, !TodayCard.applies(to: last)
-      {
-        Button {
-          brewAgain(last)
-        } label: {
-          ViewThatFits(in: .horizontal) {
-            Label("Repeat last", systemImage: "arrow.counterclockwise")
-              .fixedSize(horizontal: true, vertical: false)
-            Image(systemName: "arrow.counterclockwise")
-          }
-          .font(.subheadline.weight(.semibold))
-          .frame(minWidth: DS.Size.minTap, minHeight: DS.Size.minTap)
-        }
-        .foregroundStyle(DS.signal)
-        .accessibilityLabel("Repeat last")
-        .accessibilityHint(last.beanNames.first ?? last.method?.name ?? "Latest brew")
-        .accessibilityIdentifier("journal.repeatLast")
-      }
       Menu {
         Toggle("Favorites only", systemImage: "star", isOn: $favoritesOnly)
           .accessibilityIdentifier("journal.filter.favorites")
