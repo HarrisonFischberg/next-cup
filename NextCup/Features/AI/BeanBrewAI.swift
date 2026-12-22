@@ -89,12 +89,6 @@ enum BeanBrewAI {
   }
 
   /// The bean, the goal, the brewers and the grinder. No photo, no brews, no notes.
-  static func payload(bean: Bean, goal: String, methods: [BrewMethod], grinder: String?)
-    -> AIRequestPayload
-  {
-    payload(bean: bean, goals: [goal], methods: methods, grinder: grinder)
-  }
-
   static func payload(bean: Bean, goals: [String], methods: [BrewMethod], grinder: String?)
     -> AIRequestPayload
   {
@@ -274,17 +268,6 @@ enum BeanBrewAI {
         $0.credit == credit && $0.name == draft.name && $0.method?.id == draft.methodID
       }?.id
     return RecipeEditorService(store: store).save(draft)
-  }
-
-  /// Three picks for one goal (or none).
-  static func ask(
-    bean: Bean, goal: String, store: Store, grinder: String?,
-    send: (AIRequestPayload) async throws -> (answer: [String: Any], source: String) = {
-      try await DirectAI.send($0)
-    }
-  ) async throws -> Outcome {
-    try await ask(
-      bean: bean, goals: [goal], onePerGoal: false, store: store, grinder: grinder, send: send)
   }
 
   /// One pick per taste in `goals` (up to three), or three when there are none.

@@ -352,14 +352,10 @@ public struct AIClient: Sendable {
     _ payload: AIRequestPayload, provider: AIProviderKind, model: String, key: String,
     effort: String? = nil
   ) throws -> URLRequest {
-    var request: URLRequest
     let body: [String: Any]
     let image = payload.imageJPEG?.base64EncodedString()
     switch provider {
     case .anthropic:
-      request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
-      request.setValue(key, forHTTPHeaderField: "x-api-key")
-      request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
       var content: [[String: Any]] = []
       if let image {
         content.append([
@@ -379,8 +375,6 @@ public struct AIClient: Sendable {
         "output_config": output, "stream": true,
       ]
     case .openAI:
-      request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
-      request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
       var content: [[String: Any]] = [["type": "input_text", "text": payload.userText]]
       if let image {
         content.append(["type": "input_image", "image_url": "data:image/jpeg;base64,\(image)"])
@@ -398,24 +392,16 @@ public struct AIClient: Sendable {
       if let effort { openAIBody["reasoning"] = ["effort": effort] }
       body = openAIBody
     }
-    request.httpMethod = "POST"
-    request.timeoutInterval = 120
-    request.setValue("application/json", forHTTPHeaderField: "content-type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
-    return request
+    return try post(body, provider: provider, key: key)
   }
 
   static func researchRequest(
     _ question: String, system: String, provider: AIProviderKind, model: String, key: String,
     maxSearches: Int, domains: [String] = []
   ) throws -> URLRequest {
-    var request: URLRequest
     let body: [String: Any]
     switch provider {
     case .anthropic:
-      request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
-      request.setValue(key, forHTTPHeaderField: "x-api-key")
-      request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
       // The basic tool works on every model a key may pick; no structured output here,
       // because web search answers always carry citations.
       var tool: [String: Any] = [
@@ -428,14 +414,28 @@ public struct AIClient: Sendable {
         "tools": [tool], "stream": true,
       ]
     case .openAI:
-      request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
-      request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
       var tool: [String: Any] = ["type": "web_search"]
       if !domains.isEmpty { tool["filters"] = ["allowed_domains": domains] }
       body = [
         "model": model, "instructions": system, "input": question,
         "tools": [tool], "max_tool_calls": maxSearches, "stream": true,
       ]
+    }
+    return try post(body, provider: provider, key: key)
+  }
+
+  private static func post(_ body: [String: Any], provider: AIProviderKind, key: String) throws
+    -> URLRequest
+  {
+    var request: URLRequest
+    switch provider {
+    case .anthropic:
+      request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
+      request.setValue(key, forHTTPHeaderField: "x-api-key")
+      request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+    case .openAI:
+      request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
+      request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
     }
     request.httpMethod = "POST"
     request.timeoutInterval = 120
@@ -444,28 +444,31 @@ public struct AIClient: Sendable {
     return request
   }
 
+  // MARK: Responses
+
+  private static func textBlocks(_ data: Data, provider: AIProviderKind) throws -> [[String: Any]] {
+    guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      throw AIError.invalidResponse
+    }
+    switch provider {
+    case .anthropic:
+      return (root["content"] as? [[String: Any]] ?? []).filter {
+        $0["type"] as? String == "text"
+      }
+    case .openAI:
+      return (root["output"] as? [[String: Any]] ?? [])
+        .filter { $0["type"] as? String == "message" }
+        .flatMap { $0["content"] as? [[String: Any]] ?? [] }
+        .filter { $0["type"] as? String == "output_text" }
+    }
+  }
+
   /// The answer's text and the pages it cites, in order, without repeats. Sources come
   /// only from the provider's citations, never from the model's own text, so every one is
   /// a page the search returned.
   static func parseResearch(_ data: Data, provider: AIProviderKind) throws -> WebResearch {
-    guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      throw AIError.invalidResponse
-    }
-    let blocks: [[String: Any]]
-    let citationKey: String
-    switch provider {
-    case .anthropic:
-      blocks = (root["content"] as? [[String: Any]] ?? []).filter {
-        $0["type"] as? String == "text"
-      }
-      citationKey = "citations"
-    case .openAI:
-      blocks = (root["output"] as? [[String: Any]] ?? [])
-        .filter { $0["type"] as? String == "message" }
-        .flatMap { $0["content"] as? [[String: Any]] ?? [] }
-        .filter { $0["type"] as? String == "output_text" }
-      citationKey = "annotations"
-    }
+    let blocks = try textBlocks(data, provider: provider)
+    let citationKey = provider == .anthropic ? "citations" : "annotations"
     var sources: [WebSource] = []
     for citation in blocks.flatMap({ $0[citationKey] as? [[String: Any]] ?? [] }) {
       guard let raw = citation["url"] as? String, let url = URL(string: raw),
@@ -480,30 +483,12 @@ public struct AIClient: Sendable {
     return WebResearch(notes: text, sources: sources)
   }
 
-  // MARK: Responses
-
   static func parse(_ data: Data, payload: AIRequestPayload, provider: AIProviderKind) throws
     -> AIResult
   {
-    guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      throw AIError.invalidResponse
-    }
-    let answer: Any?
-    switch provider {
-    case .anthropic:
-      let text =
-        (root["content"] as? [[String: Any]] ?? [])
-        .first { $0["type"] as? String == "text" }?["text"] as? String
-      answer = text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
-    case .openAI:
-      let text =
-        (root["output"] as? [[String: Any]] ?? [])
-        .filter { $0["type"] as? String == "message" }
-        .flatMap { $0["content"] as? [[String: Any]] ?? [] }
-        .first { $0["type"] as? String == "output_text" }?["text"] as? String
-      answer = text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
-    }
-    guard let answer, payload.schema.validates(answer),
+    guard let text = try textBlocks(data, provider: provider).first?["text"] as? String,
+      let answer = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
+      payload.schema.validates(answer),
       let json = try? JSONSerialization.data(withJSONObject: answer, options: .sortedKeys)
     else { throw AIError.invalidResponse }
     return AIResult(json: json)

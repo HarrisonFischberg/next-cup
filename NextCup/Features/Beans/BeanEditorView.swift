@@ -549,13 +549,6 @@ struct BeanEditorView: View {
     if flow == .barcode || flow == .qr { advanceFlow() }
   }
 
-  private func startFlow() {
-    scanMessage = nil
-    flowPhotos = []
-    flow = .barcode
-    flowPrompt = .barcode
-  }
-
   private func stopFlow() {
     flowJob?.cancel()
     flowJob = nil

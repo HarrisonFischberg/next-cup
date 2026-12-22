@@ -56,7 +56,7 @@ struct BeanBrewAITests {
     let shown = BeanBrewAI.methods(store: rig.store)
     #expect(shown.map(\.name) == ["V60", "French Press", "AeroPress"])
     let text = BeanBrewAI.payload(
-      bean: rig.bean, goal: " chocolatey and full-bodied ", methods: shown,
+      bean: rig.bean, goals: [" chocolatey and full-bodied "], methods: shown,
       grinder: "Baratza Encore"
     ).userText
     #expect(text.contains("Southern Weather from Onyx, medium roast"))
@@ -65,7 +65,7 @@ struct BeanBrewAITests {
     #expect(text.contains("French Press (Immersion)"))
     #expect(text.contains("Grinder: Baratza Encore"))
     #expect(!text.contains("Siphon"))
-    let none = BeanBrewAI.payload(bean: rig.bean, goal: "", methods: shown, grinder: nil).userText
+    let none = BeanBrewAI.payload(bean: rig.bean, goals: [""], methods: shown, grinder: nil).userText
     #expect(none.contains("no preference"))
   }
 

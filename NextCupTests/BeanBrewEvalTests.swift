@@ -62,7 +62,7 @@ struct BeanBrewEvalTests {
           let key = goal.isEmpty ? "recommend3" : "chocolatey"
           do {
             let outcome = try await BeanBrewAI.ask(
-              bean: bean, goal: goal, store: store, grinder: nil, send: send)
+              bean: bean, goals: [goal], onePerGoal: false, store: store, grinder: nil, send: send)
             row[key] = outcome.picks.map { pick -> String in
               let d = pick.draft
               return "\(pick.methodName): \(d.name), \(SuggestionApplication.number(d.doseG)) g / "
